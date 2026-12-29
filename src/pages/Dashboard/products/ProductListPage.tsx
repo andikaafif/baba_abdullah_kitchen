@@ -5,24 +5,36 @@ import {
   Chip, IconButton, Table, TableBody, TableCell, TableContainer,
   TableHead, TableRow, Paper, Dialog, DialogTitle, DialogContent,
   DialogActions, CircularProgress, Alert, Avatar, Select, MenuItem,
-  FormControl, InputLabel, TablePagination,
+  FormControl, InputLabel, TablePagination, Tooltip,
 } from '@mui/material';
 import {
   Add, Search, Edit, Delete, Inventory as InventoryIcon,
 } from '@mui/icons-material';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { productApi } from '../../../services/productApi';
-import { categoryApi } from '../../../services/productApi';
+import { productApi, categoryApi } from '../../../services/productApi';
 
-const CATEGORY_COLORS: Record<string, string> = {
-  Kukus: '#4CAF50', Mentai: '#FF9800', Cheese: '#2196F3', Frozen: '#9C27B0',
-};
+/**
+ * Category chips are coloured by sampling a stable hash of the category name,
+ * so a new category added in the dashboard still gets its own colour instead
+ * of falling through to a hardcoded default.
+ */
+const CHIP_PALETTE = [
+  '#4CAF50', '#FF9800', '#2196F3', '#9C27B0',
+  '#8B4513', '#009688', '#E91E63', '#3F51B5',
+];
+
+function categoryColor(name: string): string {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  return CHIP_PALETTE[h % CHIP_PALETTE.length];
+}
 
 const ProductListPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [categoryId, setCategoryId] = useState('');
+  const [subcategoryId, setSubcategoryId] = useState('');
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [page, setPage] = useState(0);
   const rowsPerPage = 15;
@@ -32,12 +44,17 @@ const ProductListPage: React.FC = () => {
     queryFn: () => categoryApi.list().then((r) => r.data),
   });
 
+  // The subcategory filter only offers subcategories of the chosen category.
+  const activeCategory = categories?.find((c) => String(c.id) === categoryId);
+  const subcategories = activeCategory?.subcategories ?? [];
+
   const { data: products, isLoading, error } = useQuery({
-    queryKey: ['products', search, categoryId],
+    queryKey: ['products', search, categoryId, subcategoryId],
     queryFn: () =>
       productApi.list({
         ...(search && { search }),
         ...(categoryId && { category_id: categoryId }),
+        ...(subcategoryId && { subcategory_id: subcategoryId }),
       }).then((r) => r.data),
   });
 
@@ -51,6 +68,11 @@ const ProductListPage: React.FC = () => {
 
   const formatRp = (n: number) =>
     new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(n);
+
+  // If a filter shrinks the result set, the current page can end up past the
+  // end and the table would render empty. Clamp it back in range.
+  const maxPage = Math.max(0, Math.ceil((products?.length ?? 0) / rowsPerPage) - 1);
+  const safePage = Math.min(page, maxPage);
 
   return (
     <Box>
@@ -71,15 +93,34 @@ const ProductListPage: React.FC = () => {
             placeholder="Cari produk..."
             size="small"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => { setSearch(e.target.value); setPage(0); }}
             InputProps={{ startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment> }}
             sx={{ minWidth: 240 }}
           />
           <FormControl size="small" sx={{ minWidth: 160 }}>
             <InputLabel>Kategori</InputLabel>
-            <Select label="Kategori" value={categoryId} onChange={(e) => setCategoryId(e.target.value as string)}>
+            <Select
+              label="Kategori"
+              value={categoryId}
+              onChange={(e) => {
+                setCategoryId(e.target.value as string);
+                setSubcategoryId('');
+                setPage(0);
+              }}
+            >
               <MenuItem value="">Semua</MenuItem>
               {categories?.map((c) => <MenuItem key={c.id} value={String(c.id)}>{c.name}</MenuItem>)}
+            </Select>
+          </FormControl>
+          <FormControl size="small" sx={{ minWidth: 180 }} disabled={subcategories.length === 0}>
+            <InputLabel>Subkategori</InputLabel>
+            <Select
+              label="Subkategori"
+              value={subcategoryId}
+              onChange={(e) => { setSubcategoryId(e.target.value as string); setPage(0); }}
+            >
+              <MenuItem value="">Semua</MenuItem>
+              {subcategories.map((s) => <MenuItem key={s.id} value={String(s.id)}>{s.name}</MenuItem>)}
             </Select>
           </FormControl>
         </CardContent>
@@ -93,8 +134,10 @@ const ProductListPage: React.FC = () => {
             <TableRow sx={{ bgcolor: '#FFF3E0' }}>
               <TableCell sx={{ fontWeight: 700 }}>Produk</TableCell>
               <TableCell sx={{ fontWeight: 700 }}>Kategori</TableCell>
+              <TableCell sx={{ fontWeight: 700 }}>Subkategori</TableCell>
               <TableCell sx={{ fontWeight: 700 }}>Varian</TableCell>
               <TableCell sx={{ fontWeight: 700 }}>Harga</TableCell>
+              <TableCell sx={{ fontWeight: 700 }}>Add-on</TableCell>
               <TableCell sx={{ fontWeight: 700 }}>Status</TableCell>
               <TableCell sx={{ fontWeight: 700 }} align="right">Aksi</TableCell>
             </TableRow>
@@ -102,18 +145,18 @@ const ProductListPage: React.FC = () => {
           <TableBody>
             {isLoading ? (
               <TableRow>
-                <TableCell colSpan={6} align="center" sx={{ py: 6 }}>
+                <TableCell colSpan={8} align="center" sx={{ py: 6 }}>
                   <CircularProgress />
                 </TableCell>
               </TableRow>
             ) : products?.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} align="center" sx={{ py: 6, color: 'text.secondary' }}>
+                <TableCell colSpan={8} align="center" sx={{ py: 6, color: 'text.secondary' }}>
                   Belum ada produk
                 </TableCell>
               </TableRow>
             ) : (
-              products?.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage).map((p) => (
+              products?.slice(safePage * rowsPerPage, safePage * rowsPerPage + rowsPerPage).map((p) => (
                 <TableRow key={p.id} hover sx={{ '&:nth-of-type(even)': { bgcolor: '#FFFAF5' } }}>
                   <TableCell>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
@@ -136,14 +179,28 @@ const ProductListPage: React.FC = () => {
                       label={p.category_name}
                       size="small"
                       sx={{
-                        bgcolor: (CATEGORY_COLORS[p.category_name] ?? '#8B4513') + '20',
-                        color: CATEGORY_COLORS[p.category_name] ?? '#8B4513',
+                        bgcolor: categoryColor(p.category_name) + '20',
+                        color: categoryColor(p.category_name),
                         fontWeight: 600,
                       }}
                     />
                   </TableCell>
                   <TableCell>
-                    <Typography variant="body2">{p.variants?.length ?? 0} varian</Typography>
+                    {p.subcategory_name ? (
+                      <Typography variant="body2" color="text.secondary">
+                        {p.subcategory_name}
+                      </Typography>
+                    ) : (
+                      <Typography variant="caption" color="text.disabled">—</Typography>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <Tooltip
+                      title={p.variants?.map((v) => `${v.label} · ${formatRp(v.price)}`).join('\n') || ''}
+                      slotProps={{ tooltip: { sx: { whiteSpace: 'pre-line' } } }}
+                    >
+                      <Typography variant="body2">{p.variants?.length ?? 0} varian</Typography>
+                    </Tooltip>
                     <Typography variant="caption" color="text.secondary">
                       Stok: {p.variants?.reduce((s, v) => s + (v.stock ?? 0), 0) ?? 0}
                     </Typography>
@@ -156,6 +213,13 @@ const ProductListPage: React.FC = () => {
                       <Typography variant="caption" color="text.secondary">
                         s/d {formatRp(Math.max(...p.variants.map((v) => v.price)))}
                       </Typography>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    {p.addons?.length ? (
+                      <Typography variant="body2">{p.addons.length} add-on</Typography>
+                    ) : (
+                      <Typography variant="caption" color="text.disabled">—</Typography>
                     )}
                   </TableCell>
                   <TableCell>
@@ -197,7 +261,7 @@ const ProductListPage: React.FC = () => {
         <TablePagination
           component="div"
           count={products?.length ?? 0}
-          page={page}
+          page={safePage}
           onPageChange={(_e, p) => setPage(p)}
           rowsPerPage={rowsPerPage}
           rowsPerPageOptions={[15]}

@@ -1,8 +1,12 @@
 export interface MenuVariant {
+  /** product_variants link-row id — what orders and inventory reference. */
   id?: number;
+  /** Shared-library `variants.id`, so the same "6 pcs" is one row everywhere. */
+  variantId?: number;
   label: string;
   pcs: string;
   price: number;
+  costPrice?: number;
   originalPrice?: number;
   promoName?: string;
   stock?: number;
@@ -10,14 +14,29 @@ export interface MenuVariant {
   restockAt?: string;
 }
 
-export type MenuCategory = 'Kukus' | 'Mentai' | 'Cheese' | 'Frozen' | 'Birthday' | 'Lain - Lain' | 'Lain Lain';
+/** Add-ons a product may offer, e.g. Extra Cheese. */
+export interface MenuAddon {
+  id: number;
+  name: string;
+  price: number;
+  cost_price?: number;
+}
+
+/**
+ * Categories are data, not a fixed list — the dashboard can add new ones
+ * without a code change, so this is a plain string rather than a union.
+ */
+export type MenuCategory = string;
 
 export interface MenuItem {
   id: string;
   name: string;
   category: MenuCategory;
+  /** Optional second level, e.g. "Original" / "Mentai" under Dimsum. */
+  subcategory?: string | null;
   description: string;
   variants: MenuVariant[];
+  addons?: MenuAddon[];
   image: string;
 }
 

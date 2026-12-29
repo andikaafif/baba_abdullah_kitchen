@@ -165,19 +165,20 @@ router.get('/top-variants', authMiddleware, async (req: Request, res: Response) 
       pv.id AS variant_id,
       p.name AS product_name,
       c.name AS category_name,
-      pv.label AS variant_label,
-      pv.pcs,
+      v.name AS variant_label,
+      v.pcs,
       SUM(oi.quantity) AS total_sold,
       SUM(oi.subtotal) AS total_revenue
     FROM order_items oi
     JOIN product_variants pv ON pv.id = oi.product_variant_id
+    JOIN variants v ON v.id = pv.variant_id
     JOIN products p ON p.id = pv.product_id
     JOIN categories c ON c.id = p.category_id
     JOIN orders o ON o.id = oi.order_id
     WHERE o.status NOT IN ('cancelled')
     ${clause}
     ${categoryClause}
-    GROUP BY pv.id, p.name, c.name, pv.label, pv.pcs
+    GROUP BY pv.id, p.name, c.name, v.name, v.pcs
     ORDER BY total_sold DESC
     LIMIT ?
   `;

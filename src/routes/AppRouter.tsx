@@ -18,6 +18,10 @@ const DashboardOverviewPage = lazy(() => import('../pages/Dashboard/DashboardOve
 const ProductListPage = lazy(() => import('../pages/Dashboard/products/ProductListPage'));
 const ProductFormPage = lazy(() => import('../pages/Dashboard/products/ProductFormPage'));
 const CategoriesPage = lazy(() => import('../pages/Dashboard/products/CategoriesPage'));
+const VariantsPage = lazy(() => import('../pages/Dashboard/products/VariantsPage'));
+const AddonsPage = lazy(() => import('../pages/Dashboard/products/AddonsPage'));
+const PackageListPage = lazy(() => import('../pages/Dashboard/packages/PackageListPage'));
+const PackageFormPage = lazy(() => import('../pages/Dashboard/packages/PackageFormPage'));
 const InventoryPage = lazy(() => import('../pages/Dashboard/inventory/InventoryPage'));
 const ReportsPage = lazy(() => import('../pages/Dashboard/reports/ReportsPage'));
 const PromotionListPage = lazy(() => import('../pages/Dashboard/promotions/PromotionListPage'));
@@ -62,6 +66,11 @@ const AppRouter: React.FC = () => (
             <Route path="products/new" element={<ProductFormPage />} />
             <Route path="products/:id" element={<ProductFormPage />} />
             <Route path="categories" element={<CategoriesPage />} />
+            <Route path="variants" element={<VariantsPage />} />
+            <Route path="addons" element={<AddonsPage />} />
+            <Route path="packages" element={<PackageListPage />} />
+            <Route path="packages/new" element={<PackageFormPage />} />
+            <Route path="packages/:id" element={<PackageFormPage />} />
             <Route path="inventory" element={<InventoryPage />} />
             <Route path="inventory/:id" element={<InventoryPage />} />
             <Route path="reports" element={<ReportsPage />} />

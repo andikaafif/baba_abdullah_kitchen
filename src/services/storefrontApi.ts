@@ -11,14 +11,27 @@ export interface PublicProduct {
   photo_url: string | null;
   category_id: number;
   category_name: string;
+  category_slug?: string;
+  subcategory_id: number | null;
+  subcategory_name: string | null;
   description: string | null;
   is_active: number;
   variants: Array<{
+    /** product_variants link-row id (used by orders / inventory). */
     id: number;
+    /** variants library id. */
+    variant_id: number;
     label: string;
-    pcs: string;
+    pcs: string | number | null;
     price: number;
+    cost_price?: number;
     stock: number;
+  }>;
+  addons?: Array<{
+    id: number;
+    name: string;
+    price: number;
+    cost_price?: number;
   }>;
 }
 
@@ -26,6 +39,18 @@ export interface PublicCategory {
   id: number;
   name: string;
   slug: string;
+  sort_order?: number;
+  is_active?: number;
+  product_count?: number;
+  subcategories?: Array<{
+    id: number;
+    category_id: number;
+    name: string;
+    slug: string;
+    sort_order: number;
+    is_active: number;
+    product_count?: number;
+  }>;
 }
 
 export interface PublicShippingZone {

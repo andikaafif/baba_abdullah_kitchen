@@ -12,6 +12,9 @@ import { orderApi, type Order } from '../../../services/orderApi';
 
 const STATUS_OPTIONS = [
   { value: 'pending', label: 'Pending', color: 'default' as const },
+  // `confirmed` exists in the orders.status ENUM and is used by seeded orders,
+  // so it must be listed here or the select shows a blank value for them.
+  { value: 'confirmed', label: 'Dikonfirmasi', color: 'primary' as const },
   { value: 'preparing', label: 'Sedang Disiapkan', color: 'warning' as const },
   { value: 'ready', label: 'Siap Dikirim', color: 'info' as const },
   { value: 'delivered', label: 'Diterima', color: 'success' as const },
@@ -19,6 +22,7 @@ const STATUS_OPTIONS = [
 ];
 
 const STATUS_MESSAGES: Record<string, string> = {
+  confirmed: 'Halo {name}, pesanan Anda ({order}) sudah kami terima dan dikonfirmasi. Terima kasih! 🙏',
   preparing: 'Halo {name}, pesanan Anda ({order}) sedang dalam proses pembuatan. Mohon ditunggu ya! 🍳',
   ready: 'Halo {name}, pesanan Anda ({order}) sudah siap! Silakan diambil atau akan segera dikirim. 🎉',
   delivered: 'Halo {name}, pesanan Anda ({order}) sudah diterima. Selamat menikmati! Terima kasih sudah memesan di Dapoer Baba Abdullah 🥟',
@@ -193,7 +197,12 @@ const OrdersPage: React.FC = () => {
               <Typography variant="body2"><strong>Pengiriman:</strong> {detailOrder.delivery_method}</Typography>
               <Typography variant="body2"><strong>Pembayaran:</strong> {detailOrder.payment_method}</Typography>
               <Typography variant="body2"><strong>Catatan:</strong> {detailOrder.notes || '-'}</Typography>
-              <Typography variant="body2"><strong>Status:</strong> {getStatusChip(detailOrder.status)}</Typography>
+              {/* Rendered as a Box, not Typography: a Chip is a <div> and
+                  cannot legally sit inside the <p> that Typography emits. */}
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
+                <Typography variant="body2" component="span"><strong>Status:</strong></Typography>
+                {getStatusChip(detailOrder.status)}
+              </Box>
               <Typography variant="body2"><strong>Tanggal:</strong> {new Date(detailOrder.created_at).toLocaleString('id-ID')}</Typography>
 
               {detailOrder.items && detailOrder.items.length > 0 && (

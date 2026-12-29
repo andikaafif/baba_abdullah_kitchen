@@ -88,10 +88,11 @@ router.put('/store-closure', authMiddleware, async (req: Request, res: Response)
 router.get('/out-of-stock', async (_req: Request, res: Response) => {
   try {
     const [rows] = await pool.query<any[]>(`
-      SELECT oos.*, p.name AS product_name, pv.label AS variant_label
+      SELECT oos.*, p.name AS product_name, v.name AS variant_label
       FROM out_of_stock_settings oos
       LEFT JOIN products p ON p.id = oos.product_id
       LEFT JOIN product_variants pv ON pv.id = oos.variant_id
+      LEFT JOIN variants v ON v.id = pv.variant_id
       ORDER BY oos.updated_at DESC
     `);
     res.json(rows);

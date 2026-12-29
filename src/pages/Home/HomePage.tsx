@@ -50,9 +50,19 @@ function mapProductToMenuItem(p: PublicProduct): MenuItem {
   return {
     id: String(p.id),
     name: p.name,
-    category: (p.category_name as MenuItem['category']) || 'Kukus',
+    category: p.category_name,
+    subcategory: p.subcategory_name,
     description: p.description || '',
-    variants: p.variants.map((v) => ({ id: v.id, label: v.label, pcs: v.pcs, price: Number(v.price), stock: v.stock ?? 0 })),
+    variants: p.variants.map((v) => ({
+      id: v.id,
+      variantId: v.variant_id,
+      label: v.label,
+      pcs: String(v.pcs ?? ''),
+      price: Number(v.price),
+      costPrice: Number(v.cost_price ?? 0),
+      stock: v.stock ?? 0,
+    })),
+    addons: p.addons,
     image: resolveImage(p.photo_url),
   };
 }
@@ -99,10 +109,12 @@ const HomePage: React.FC = () => {
           oosMap.set(oos.variant_id, { message: oos.message, restock_at: oos.restock_at });
         }
 
-        const isLain = (name: string) => name === 'Lain - Lain' || name === 'Lain Lain';
-        const products = res.data
-          .filter((p) => !isLain(p.category_name))
-          .slice(0, 4);
+        // The home page is the dim sum shopfront, so only the Dimsum category
+        // is featured here. Everything else stays reachable from /menu.
+        const isDimsum = (p: PublicProduct) =>
+          p.category_slug === 'dimsum' || p.category_name?.toLowerCase() === 'dimsum';
+
+        const products = res.data.filter(isDimsum).slice(0, 4);
         const items = products.map(mapProductToMenuItem);
         const itemsWithOos = items.map((item) => ({
           ...item,

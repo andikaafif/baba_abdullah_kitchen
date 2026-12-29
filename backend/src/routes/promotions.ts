@@ -57,10 +57,11 @@ router.get('/', authMiddleware, async (_req: Request, res: Response) => {
     );
     p.products = products;
     const [variants] = await pool.query<any[]>(
-      `SELECT pv.product_variant_id AS id, pvr.label, pvr.pcs, pvr.price, pvr.product_id,
+      `SELECT pv.product_variant_id AS id, v.name AS label, v.pcs, pvr.price, pvr.product_id,
               prod.name AS product_name
        FROM promotion_variants pv
        JOIN product_variants pvr ON pvr.id = pv.product_variant_id
+       JOIN variants v ON v.id = pvr.variant_id
        JOIN products prod ON prod.id = pvr.product_id
        WHERE pv.promotion_id = ?`,
       [p.id]
@@ -89,10 +90,11 @@ router.get('/:id', authMiddleware, async (req: Request, res: Response) => {
     [req.params.id]
   );
   const [variants] = await pool.query<any[]>(
-    `SELECT pv.product_variant_id AS id, pvr.label, pvr.pcs, pvr.price, pvr.product_id,
+    `SELECT pv.product_variant_id AS id, v.name AS label, v.pcs, pvr.price, pvr.product_id,
             prod.name AS product_name
      FROM promotion_variants pv
      JOIN product_variants pvr ON pvr.id = pv.product_variant_id
+     JOIN variants v ON v.id = pvr.variant_id
      JOIN products prod ON prod.id = pvr.product_id
      WHERE pv.promotion_id = ?`,
     [req.params.id]

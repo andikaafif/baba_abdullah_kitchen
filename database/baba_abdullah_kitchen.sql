@@ -14,52 +14,182 @@ CREATE DATABASE IF NOT EXISTS `baba_abdullah_kitchen`
 USE `baba_abdullah_kitchen`;
 
 -- ------------------------------------------------------------
+-- Catalog hierarchy
+--
+--   Category > Subcategory > Product > (product x variant) > Variant
+--                                                            library
+--   plus Add-ons and Packages (bundles of real product variants)
+--
+-- A subcategory is optional: a product sits either under one of its
+-- category's subcategories, or directly under the category itself.
+-- A variant ("6 pcs") is defined ONCE in `variants` and reused by
+-- every product, so labels can never drift apart between products.
+-- `product_variants` is therefore a LINK row: it says "product X is
+-- sold in variant Y at this price and stock".
+-- ------------------------------------------------------------
+
+-- ------------------------------------------------------------
 -- Table: categories
 -- ------------------------------------------------------------
 CREATE TABLE `categories` (
   `id`         INT UNSIGNED     NOT NULL AUTO_INCREMENT,
   `name`       VARCHAR(100)     NOT NULL,
   `slug`       VARCHAR(100)     NOT NULL,
+  `sort_order` INT              NOT NULL DEFAULT 0,
+  `is_active`  TINYINT(1)       NOT NULL DEFAULT 1,
   `created_at` TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_categories_slug` (`slug`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------
--- Table: products
+-- Table: subcategories
 -- ------------------------------------------------------------
-CREATE TABLE `products` (
-  `id`          INT UNSIGNED     NOT NULL AUTO_INCREMENT,
-  `name`        VARCHAR(200)     NOT NULL,
-  `photo_url`   VARCHAR(500)              DEFAULT NULL,
-  `category_id` INT UNSIGNED     NOT NULL,
-  `description` TEXT                      DEFAULT NULL,
-  `is_active`   TINYINT(1)       NOT NULL DEFAULT 1,
-  `created_at`  TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at`  TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+CREATE TABLE `subcategories` (
+  `id`          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `category_id` INT UNSIGNED NOT NULL,
+  `name`        VARCHAR(100) NOT NULL,
+  `slug`        VARCHAR(100) NOT NULL,
+  `sort_order`  INT          NOT NULL DEFAULT 0,
+  `is_active`   TINYINT(1)   NOT NULL DEFAULT 1,
+  `created_at`  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  KEY `fk_products_category` (`category_id`),
-  CONSTRAINT `fk_products_category`
+  UNIQUE KEY `uq_subcategories_slug` (`category_id`, `slug`),
+  KEY `fk_subcategories_category` (`category_id`),
+  CONSTRAINT `fk_subcategories_category`
     FOREIGN KEY (`category_id`) REFERENCES `categories` (`id`)
-    ON DELETE RESTRICT ON UPDATE CASCADE
+    ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------
--- Table: product_variants
+-- Table: products
+-- ------------------------------------------------------------
+CREATE TABLE `products` (
+  `id`             INT UNSIGNED     NOT NULL AUTO_INCREMENT,
+  `name`           VARCHAR(200)     NOT NULL,
+  `photo_url`      VARCHAR(500)              DEFAULT NULL,
+  `category_id`    INT UNSIGNED     NOT NULL,
+  `subcategory_id` INT UNSIGNED              DEFAULT NULL,
+  `description`    TEXT                      DEFAULT NULL,
+  `is_active`      TINYINT(1)       NOT NULL DEFAULT 1,
+  `created_at`     TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`     TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `fk_products_category` (`category_id`),
+  KEY `fk_products_subcategory` (`subcategory_id`),
+  CONSTRAINT `fk_products_category`
+    FOREIGN KEY (`category_id`) REFERENCES `categories` (`id`)
+    ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_products_subcategory`
+    FOREIGN KEY (`subcategory_id`) REFERENCES `subcategories` (`id`)
+    ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------
+-- Table: variants  (the SHARED variant library)
+-- ------------------------------------------------------------
+CREATE TABLE `variants` (
+  `id`         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `name`       VARCHAR(50)  NOT NULL COMMENT 'display label, e.g. "6 pcs"',
+  `pcs`        INT UNSIGNED          DEFAULT NULL COMMENT 'numeric piece count, for sorting/reporting',
+  `sort_order` INT          NOT NULL DEFAULT 0,
+  `created_at` TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_variants_name` (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------
+-- Table: product_variants  (product x variant LINK row)
+--   Everything that references a sellable item — order_items,
+--   inventory_logs, promotion_variants, out_of_stock_settings —
+--   points at this table's `id`.
 -- ------------------------------------------------------------
 CREATE TABLE `product_variants` (
   `id`         INT UNSIGNED     NOT NULL AUTO_INCREMENT,
   `product_id` INT UNSIGNED     NOT NULL,
-  `label`      VARCHAR(100)     NOT NULL,
-  `pcs`        VARCHAR(50)      NOT NULL,
+  `variant_id` INT UNSIGNED     NOT NULL,
   `price`      DECIMAL(12,2)    NOT NULL DEFAULT 0.00,
   `cost_price` DECIMAL(12,2)    NOT NULL DEFAULT 0.00 COMMENT 'HPP / cost price for profit calculation',
   `stock`      INT              NOT NULL DEFAULT 0,
   `created_at` TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  KEY `fk_variants_product` (`product_id`),
-  CONSTRAINT `fk_variants_product`
+  UNIQUE KEY `uq_product_variants_pair` (`product_id`, `variant_id`),
+  KEY `fk_pv_product` (`product_id`),
+  KEY `fk_pv_variant_lib` (`variant_id`),
+  CONSTRAINT `fk_pv_product`
     FOREIGN KEY (`product_id`) REFERENCES `products` (`id`)
+    ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_pv_variant_lib`
+    FOREIGN KEY (`variant_id`) REFERENCES `variants` (`id`)
+    ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------
+-- Table: addons
+-- ------------------------------------------------------------
+CREATE TABLE `addons` (
+  `id`         INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+  `name`       VARCHAR(100)  NOT NULL,
+  `price`      DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  `cost_price` DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  `is_active`  TINYINT(1)    NOT NULL DEFAULT 1,
+  `sort_order` INT           NOT NULL DEFAULT 0,
+  `created_at` TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_addons_name` (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------
+-- Table: product_addons  (which products may offer which add-on)
+-- ------------------------------------------------------------
+CREATE TABLE `product_addons` (
+  `product_id` INT UNSIGNED NOT NULL,
+  `addon_id`   INT UNSIGNED NOT NULL,
+  PRIMARY KEY (`product_id`, `addon_id`),
+  KEY `fk_pa_addon` (`addon_id`),
+  CONSTRAINT `fk_pa_product`
+    FOREIGN KEY (`product_id`) REFERENCES `products` (`id`)
+    ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_pa_addon`
+    FOREIGN KEY (`addon_id`) REFERENCES `addons` (`id`)
+    ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------
+-- Table: packages  (a bundle priced on its own)
+-- ------------------------------------------------------------
+CREATE TABLE `packages` (
+  `id`          INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+  `name`        VARCHAR(200)  NOT NULL,
+  `photo_url`   VARCHAR(500)           DEFAULT NULL,
+  `description` TEXT                   DEFAULT NULL,
+  `price`       DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  `cost_price`  DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  `is_active`   TINYINT(1)    NOT NULL DEFAULT 1,
+  `sort_order`  INT           NOT NULL DEFAULT 0,
+  `created_at`  TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`  TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ------------------------------------------------------------
+-- Table: package_items  (what is inside a package)
+--   Points at real product variants, so selling a package can draw
+--   down the stock of everything inside it.
+-- ------------------------------------------------------------
+CREATE TABLE `package_items` (
+  `id`                 INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `package_id`         INT UNSIGNED NOT NULL,
+  `product_variant_id` INT UNSIGNED NOT NULL,
+  `quantity`           INT UNSIGNED NOT NULL DEFAULT 1,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_package_item` (`package_id`, `product_variant_id`),
+  KEY `fk_pi_pv` (`product_variant_id`),
+  CONSTRAINT `fk_pi_package`
+    FOREIGN KEY (`package_id`) REFERENCES `packages` (`id`)
+    ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_pi_pv`
+    FOREIGN KEY (`product_variant_id`) REFERENCES `product_variants` (`id`)
     ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -260,20 +390,23 @@ GROUP BY DATE_FORMAT(`created_at`, '%Y-%m');
 
 CREATE OR REPLACE VIEW `v_top_variants` AS
 SELECT
-  pv.`id`          AS `variant_id`,
-  p.`name`         AS `product_name`,
-  c.`name`         AS `category_name`,
-  pv.`label`       AS `variant_label`,
-  pv.`pcs`         AS `pcs`,
+  pv.`id`              AS `variant_id`,
+  p.`name`             AS `product_name`,
+  c.`name`             AS `category_name`,
+  s.`name`             AS `subcategory_name`,
+  v.`name`             AS `variant_label`,
+  v.`pcs`              AS `pcs`,
   SUM(oi.`quantity`)   AS `total_sold`,
   SUM(oi.`subtotal`)   AS `total_revenue`
 FROM `order_items` oi
 JOIN `product_variants` pv ON pv.`id` = oi.`product_variant_id`
 JOIN `products`          p  ON p.`id`  = pv.`product_id`
+JOIN `variants`          v  ON v.`id`  = pv.`variant_id`
 JOIN `categories`        c  ON c.`id`  = p.`category_id`
+LEFT JOIN `subcategories` s ON s.`id`  = p.`subcategory_id`
 JOIN `orders`            o  ON o.`id`  = oi.`order_id`
 WHERE o.`status` NOT IN ('cancelled')
-GROUP BY pv.`id`, p.`name`, c.`name`, pv.`label`, pv.`pcs`
+GROUP BY pv.`id`, p.`name`, c.`name`, s.`name`, v.`name`, v.`pcs`
 ORDER BY `total_sold` DESC;
 
 -- ============================================================
@@ -281,149 +414,271 @@ ORDER BY `total_sold` DESC;
 -- ============================================================
 
 -- Categories
-INSERT INTO `categories` (`name`, `slug`) VALUES
-  ('Kukus',  'kukus'),
-  ('Mentai', 'mentai'),
-  ('Cheese', 'cheese'),
-  ('Frozen', 'frozen');
+INSERT INTO `categories` (`name`, `slug`, `sort_order`) VALUES
+  ('Dimsum',  'dimsum',  1),
+  ('Nasi',    'nasi',    2),
+  ('Minuman', 'minuman', 3);
+
+-- Subcategories (only where they actually apply — Minuman has none)
+INSERT INTO `subcategories` (`category_id`, `name`, `slug`, `sort_order`) VALUES
+  (1, 'Original',    'original',    1),
+  (1, 'Mentai',      'mentai',      2),
+  (2, 'Nasi Mandhi', 'nasi-mandhi', 1);
+
+-- Shared variant library — defined once, reused by every product
+INSERT INTO `variants` (`name`, `pcs`, `sort_order`) VALUES
+  ('4 pcs',   4,  1),
+  ('6 pcs',   6,  2),
+  ('12 pcs', 12,  3),
+  ('Regular', 1,  4);
 
 -- Products
-INSERT INTO `products` (`name`, `photo_url`, `category_id`, `description`) VALUES
-  ('Kukus Original', 'https://images.unsplash.com/photo-1563245372-f21724e3856d?w=400&h=300&fit=crop', 1,
-   'Dimsum kukus original dengan isian daging pilihan yang lembut dan gurih. Dibuat dari bahan-bahan segar pilihan tanpa MSG.'),
-  ('Mentai Regular', 'https://images.unsplash.com/photo-1582482067920-f30e1f5ea75c?w=400&h=300&fit=crop', 2,
-   'Dimsum dengan saus mentai creamy yang kaya rasa, dibakar sempurna hingga kecoklatan.'),
-  ('Mentai Mix Original', 'https://images.unsplash.com/photo-1569050467447-ce54b3bbc37d?w=400&h=300&fit=crop', 2,
-   'Perpaduan sempurna dimsum original dengan topping mentai yang creamy dan lezat.'),
-  ('Cheese Cheddar', 'https://images.unsplash.com/photo-1571805529673-0f56b922b359?w=400&h=300&fit=crop', 3,
-   'Dimsum dengan lelehan keju cheddar premium yang gurih dan creamy di setiap gigitannya.'),
-  ('Cheese Cheddar Mix Mentai', 'https://images.unsplash.com/photo-1615361200141-f45040f367be?w=400&h=300&fit=crop', 3,
-   'Kombinasi istimewa keju cheddar dan mentai yang menciptakan cita rasa premium yang tak tertandingi.'),
-  ('Frozen', 'https://images.unsplash.com/photo-1496116218417-1a781b1c416c?w=400&h=300&fit=crop', 4,
-   'Dimsum beku siap masak untuk stok di rumah. Praktis dan tetap lezat kapan saja.');
+INSERT INTO `products` (`name`, `photo_url`, `category_id`, `subcategory_id`, `description`) VALUES
+  ('Dimsum Original', 'https://images.unsplash.com/photo-1563245372-f21724e3856d?w=400&h=300&fit=crop', 1, 1,
+   'Dim sum kukus original dengan isian daging pilihan yang lembut dan gurih, tanpa MSG.'),
+  ('Dimsum Mentai', 'https://images.unsplash.com/photo-1582482067920-f30e1f5ea75c?w=400&h=300&fit=crop', 1, 2,
+   'Dim sum dengan saus mentai creamy yang kaya rasa, dibakar sempurna hingga kecoklatan.'),
+  ('Nasi Mandhi Ayam', 'https://images.unsplash.com/photo-1633945274405-b6c8069047b0?w=400&h=300&fit=crop', 2, 3,
+   'Nasi mandhi aromatik dengan ayam berbumbu rempah, disajikan hangat.'),
+  ('Es Teh Manis', 'https://images.unsplash.com/photo-1556679343-c7306c1976bc?w=400&h=300&fit=crop', 3, NULL,
+   'Es teh manis segar, teman makan yang pas.');
 
--- Product Variants (price, cost_price, stock)
-INSERT INTO `product_variants` (`product_id`, `label`, `pcs`, `price`, `cost_price`, `stock`) VALUES
-  -- Kukus Original (id=1)
-  (1, 'Small',       '5 pcs',  25000, 12000, 50),
-  (1, 'Regular',     '6 pcs',  28000, 14000, 50),
-  (1, 'Medium',      '10 pcs', 43000, 22000, 30),
-  (1, 'Family Pack', '12 pcs', 58000, 28000, 20),
-  -- Mentai Regular (id=2)
-  (2, 'Medium',      '6 pcs',  34000, 17000, 40),
-  (2, 'Family Pack', '12 pcs', 60000, 30000, 20),
-  -- Mentai Mix Original (id=3)
-  (3, 'Medium',      '6 pcs',  45000, 22000, 30),
-  (3, 'Family Pack', '12 pcs', 58000, 28000, 20),
-  -- Cheese Cheddar (id=4)
-  (4, 'Small',       '4 pcs',  31000, 15000, 40),
-  (4, 'Medium',      '6 pcs',  40000, 20000, 30),
-  (4, 'Family Pack', '12 pcs', 63000, 31000, 20),
-  -- Cheese Cheddar Mix Mentai (id=5)
-  (5, 'Medium',      '6 pcs',  45000, 22000, 30),
-  (5, 'Family Pack', '12 pcs', 65000, 32000, 20),
-  -- Frozen (id=6)
-  (6, '10 pcs',      '10 pcs', 44000, 22000, 60),
-  (6, '20 pcs',      '20 pcs', 80000, 40000, 30);
+-- Product x Variant links (price, cost_price, stock per product)
+-- product_id -> variant_id (1=4 pcs, 2=6 pcs, 3=12 pcs, 4=Regular)
+INSERT INTO `product_variants` (`product_id`, `variant_id`, `price`, `cost_price`, `stock`) VALUES
+  -- Dimsum Original (id=1)
+  (1, 1, 28000, 15000, 40),
+  (1, 2, 38000, 20000, 35),
+  (1, 3, 70000, 38000, 15),
+  -- Dimsum Mentai (id=2)
+  (2, 1, 31000, 17000, 40),
+  (2, 2, 45000, 25000, 30),
+  (2, 3, 85000, 47000, 12),
+  -- Nasi Mandhi Ayam (id=3)
+  (3, 2, 38000, 19000, 25),
+  (3, 3, 72000, 36000, 10),
+  -- Es Teh Manis (id=4)
+  (4, 4,  8000,  2500, 100);
+
+-- Add-ons
+INSERT INTO `addons` (`name`, `price`, `cost_price`, `sort_order`) VALUES
+  ('Extra Cheese', 8000, 3500, 1),
+  ('Extra Telur',  5000, 2000, 2);
+
+-- Which products may offer which add-on
+INSERT INTO `product_addons` (`product_id`, `addon_id`) VALUES
+  (1, 1),  -- Dimsum Original  -> Extra Cheese
+  (2, 1),  -- Dimsum Mentai     -> Extra Cheese
+  (3, 2),  -- Nasi Mandhi Ayam  -> Extra Telur
+  (3, 1);  -- Nasi Mandhi Ayam  -> Extra Cheese
+
+-- Packages (bundles) + their contents
+INSERT INTO `packages` (`name`, `photo_url`, `description`, `price`, `cost_price`, `sort_order`) VALUES
+  ('Paket Mandhi Komplit',
+   'https://images.unsplash.com/photo-1633945274405-b6c8069047b0?w=400&h=300&fit=crop',
+   'Nasi Mandhi Ayam 12 pcs + Es Teh Manis. Paket hemat untuk berbagi.',
+   55000, 30000, 1);
+
+-- package_items.product_variant_id refers to the product_variants row ids:
+--   8 = Nasi Mandhi Ayam / 12 pcs,  9 = Es Teh Manis / Regular
+INSERT INTO `package_items` (`package_id`, `product_variant_id`, `quantity`) VALUES
+  (1, 8, 1),
+  (1, 9, 1);
 
 -- Admin user (password: admin123 — bcrypt hash)
 INSERT INTO `admin_users` (`username`, `password`) VALUES
   ('admin', '$2b$10$MpU.ANOYrpZfeyHeVK3JZ.yWYfnbSJ3wQyx8uMj5zFgFHXxVndrsK');
 
--- Sample Orders (last 30 days)
+-- Sample Orders (49 orders spanning 2026-07-10 - 2026-08-14)
 INSERT INTO `orders`
-  (`order_number`, `customer_name`, `customer_phone`, `delivery_method`, `payment_method`, `total_price`, `profit`, `status`, `created_at`)
+  (`order_number`, `customer_name`, `customer_phone`, `customer_address`, `delivery_method`, `payment_method`, `total_price`, `profit`, `status`, `notes`, `created_at`)
 VALUES
-  ('ORD-20260101-001', 'Andi Wijaya',   '081234567890', 'Pickup',   'Cash',     86000,  42000, 'delivered', '2026-07-10 10:30:00'),
-  ('ORD-20260101-002', 'Siti Rahma',    '081987654321', 'Delivery', 'Transfer', 103000, 51000, 'delivered', '2026-07-11 11:00:00'),
-  ('ORD-20260101-003', 'Budi Santoso',  '082112345678', 'Pickup',   'QRIS',     58000,  30000, 'delivered', '2026-07-12 13:15:00'),
-  ('ORD-20260101-004', 'Dewi Lestari',  '083456789012', 'Delivery', 'Cash',     125000, 63000, 'delivered', '2026-07-13 09:45:00'),
-  ('ORD-20260101-005', 'Reza Firmansyah','085678901234','Pickup',   'Transfer', 90000,  45000, 'delivered', '2026-07-14 14:00:00'),
-  ('ORD-20260101-006', 'Mega Putri',    '087890123456', 'Pickup',   'QRIS',     71000,  35000, 'delivered', '2026-07-15 10:00:00'),
-  ('ORD-20260101-007', 'Hendra Kusuma', '089012345678', 'Delivery', 'Cash',     138000, 69000, 'delivered', '2026-07-16 12:30:00'),
-  ('ORD-20260101-008', 'Laila Nurhayati','081345678901','Pickup',   'Transfer', 80000,  40000, 'delivered', '2026-07-17 11:15:00'),
-  ('ORD-20260101-009', 'Fajar Ramadan', '082567890123', 'Pickup',   'QRIS',     43000,  21000, 'delivered', '2026-07-18 15:30:00'),
-  ('ORD-20260101-010', 'Nur Azizah',   '083789012345', 'Delivery', 'Cash',     168000, 84000, 'delivered', '2026-07-19 10:00:00'),
-  ('ORD-20260101-011', 'Ahmad Fauzi',  '085901234567', 'Pickup',   'Transfer', 106000, 53000, 'delivered', '2026-07-20 13:00:00'),
-  ('ORD-20260101-012', 'Rina Maulida',  '087123456789', 'Delivery', 'QRIS',     85000,  42000, 'delivered', '2026-07-21 09:30:00'),
-  ('ORD-20260101-013', 'Dimas Prasetyo','089234567890', 'Pickup',   'Cash',     58000,  29000, 'delivered', '2026-07-22 14:45:00'),
-  ('ORD-20260101-014', 'Putri Handayani','081456789012','Delivery', 'Transfer', 120000, 60000, 'delivered', '2026-07-23 10:30:00'),
-  ('ORD-20260101-015', 'Yoga Pratama',  '082678901234', 'Pickup',   'QRIS',     44000,  22000, 'delivered', '2026-07-24 11:00:00'),
-  ('ORD-20260101-016', 'Citra Dewi',   '083890123456', 'Delivery', 'Cash',     195000, 97000, 'delivered', '2026-07-25 12:15:00'),
-  ('ORD-20260101-017', 'Rizky Hidayat', '085012345678', 'Pickup',   'Transfer', 68000,  34000, 'delivered', '2026-07-26 10:00:00'),
-  ('ORD-20260101-018', 'Fitri Rahmawati','087234567890','Pickup',   'QRIS',     110000, 55000, 'delivered', '2026-07-27 14:30:00'),
-  ('ORD-20260101-019', 'Arif Budiman',  '089456789012', 'Delivery', 'Cash',     80000,  40000, 'delivered', '2026-07-28 09:00:00'),
-  ('ORD-20260101-020', 'Imas Sari',     '081678901234', 'Pickup',   'Transfer', 58000,  29000, 'delivered', '2026-07-29 13:45:00'),
-  ('ORD-20260101-021', 'Deni Saputra',  '082890123456', 'Delivery', 'QRIS',     128000, 64000, 'delivered', '2026-07-30 11:30:00'),
-  ('ORD-20260101-022', 'Novita Sari',   '083012345678', 'Pickup',   'Cash',     90000,  45000, 'delivered', '2026-07-31 10:00:00'),
-  ('ORD-20260101-023', 'Gilang Ramadan','085234567890', 'Pickup',   'Transfer', 43000,  21000, 'delivered', '2026-08-01 14:00:00'),
-  ('ORD-20260101-024', 'Wulan Sari',    '087456789012', 'Delivery', 'QRIS',     155000, 77000, 'delivered', '2026-08-02 09:30:00'),
-  ('ORD-20260101-025', 'Bagas Adi',     '089678901234', 'Pickup',   'Cash',     71000,  35000, 'delivered', '2026-08-03 12:00:00'),
-  ('ORD-20260101-026', 'Sinta Dewi',    '081890123456', 'Delivery', 'Transfer', 103000, 51000, 'delivered', '2026-08-04 10:30:00'),
-  ('ORD-20260101-027', 'Roni Kusuma',   '082012345678', 'Pickup',   'QRIS',     58000,  29000, 'delivered', '2026-08-05 15:00:00'),
-  ('ORD-20260101-028', 'Anisa Rahma',   '083234567890', 'Pickup',   'Cash',     80000,  40000, 'delivered', '2026-08-06 11:00:00'),
-  ('ORD-20260101-029', 'Hadi Santoso',  '085456789012', 'Delivery', 'Transfer', 143000, 71000, 'delivered', '2026-08-07 09:00:00'),
-  ('ORD-20260101-030', 'Lina Marta',    '087678901234', 'Pickup',   'QRIS',     65000,  32000, 'pending',   '2026-08-08 08:00:00');
+  ('ORD-20260101-001', 'Andi Wijaya', '081234567890', NULL, 'Pickup', 'Cash', 101000.00, 46000.00, 'delivered', NULL, '2026-07-10 10:30:00'),
+  ('ORD-20260101-002', 'Siti Rahma', '081987654321', 'Jl. Soekarno-Hatta 12, Malang', 'Delivery', 'Transfer', 98000.00, 45000.00, 'delivered', NULL, '2026-07-11 11:00:00'),
+  ('ORD-20260101-003', 'Budi Santoso', '082112345678', NULL, 'Pickup', 'QRIS', 101000.00, 49000.00, 'delivered', NULL, '2026-07-12 13:15:00'),
+  ('ORD-20260101-004', 'Dewi Lestari', '083456789012', 'Jl. Ijen 20, Malang', 'Delivery', 'Cash', 107000.00, 50000.00, 'delivered', 'Extra saus', '2026-07-13 09:45:00'),
+  ('ORD-20260101-005', 'Reza Firmansyah', '085678901234', NULL, 'Pickup', 'Transfer', 72000.00, 36000.00, 'delivered', NULL, '2026-07-14 14:00:00'),
+  ('ORD-20260101-006', 'Mega Putri', '087890123456', NULL, 'Pickup', 'QRIS', 185000.00, 84000.00, 'delivered', NULL, '2026-07-15 10:00:00'),
+  ('ORD-20260101-007', 'Hendra Kusuma', '089012345678', 'Jl. Veteran 8, Malang', 'Delivery', 'Cash', 102000.00, 49500.00, 'delivered', NULL, '2026-07-16 12:30:00'),
+  ('ORD-20260101-008', 'Laila Nurhayati', '081345678901', NULL, 'Pickup', 'Transfer', 69000.00, 33000.00, 'delivered', NULL, '2026-07-17 11:15:00'),
+  ('ORD-20260101-009', 'Fajar Ramadan', '082567890123', NULL, 'Pickup', 'QRIS', 70000.00, 32000.00, 'delivered', NULL, '2026-07-18 15:30:00'),
+  ('ORD-20260101-010', 'Nur Azizah', '083789012345', 'Jl. Kawi 3, Malang', 'Delivery', 'Cash', 208000.00, 94000.00, 'delivered', 'Bungkus terpisah', '2026-07-19 10:00:00'),
+  ('ORD-20260101-011', 'Ahmad Fauzi', '085901234567', NULL, 'Pickup', 'Transfer', 59000.00, 27000.00, 'delivered', NULL, '2026-07-20 13:00:00'),
+  ('ORD-20260101-012', 'Rina Maulida', '087123456789', 'Jl. Dieng 9, Malang', 'Delivery', 'QRIS', 54000.00, 30000.00, 'delivered', NULL, '2026-07-21 09:30:00'),
+  ('ORD-20260101-013', 'Dimas Prasetyo', '089234567890', NULL, 'Pickup', 'Cash', 90000.00, 40000.00, 'delivered', NULL, '2026-07-22 14:45:00'),
+  ('ORD-20260101-014', 'Putri Handayani', '081456789012', 'Jl. Sulfat 15, Malang', 'Delivery', 'Transfer', 108000.00, 50000.00, 'delivered', NULL, '2026-07-23 10:30:00'),
+  ('ORD-20260101-015', 'Yoga Pratama', '082678901234', NULL, 'Pickup', 'QRIS', 198000.00, 89000.00, 'delivered', NULL, '2026-07-24 11:00:00'),
+  ('ORD-20260101-016', 'Citra Dewi', '083890123456', 'Jl. Arjuno 4, Malang', 'Delivery', 'Cash', 175000.00, 86000.00, 'delivered', 'Extra keju', '2026-07-25 12:15:00'),
+  ('ORD-20260101-017', 'Rizky Hidayat', '085012345678', NULL, 'Pickup', 'Transfer', 108000.00, 51000.00, 'delivered', NULL, '2026-07-26 10:00:00'),
+  ('ORD-20260101-018', 'Fitri Rahmawati', '087234567890', NULL, 'Pickup', 'QRIS', 121000.00, 56000.00, 'delivered', NULL, '2026-07-27 14:30:00'),
+  ('ORD-20260101-019', 'Arif Budiman', '089456789012', 'Jl. Simpang Borobudur 2, Malang', 'Delivery', 'Cash', 56000.00, 26000.00, 'delivered', NULL, '2026-07-28 09:00:00'),
+  ('ORD-20260101-020', 'Imas Sari', '081678901234', NULL, 'Pickup', 'Transfer', 39000.00, 19500.00, 'delivered', NULL, '2026-07-29 13:45:00'),
+  ('ORD-20260101-021', 'Deni Saputra', '082890123456', 'Jl. Blimbing Indah B-3, Malang', 'Delivery', 'QRIS', 225000.00, 102000.00, 'delivered', NULL, '2026-07-30 11:30:00'),
+  ('ORD-20260101-022', 'Novita Sari', '083012345678', NULL, 'Pickup', 'Cash', 114000.00, 55000.00, 'delivered', NULL, '2026-07-31 10:00:00'),
+  ('ORD-20260101-023', 'Gilang Ramadan', '085234567890', NULL, 'Pickup', 'Transfer', 31000.00, 14000.00, 'delivered', NULL, '2026-08-01 14:00:00'),
+  ('ORD-20260101-024', 'Wulan Sari', '087456789012', 'Jl. Soekarno-Hatta 88, Malang', 'Delivery', 'QRIS', 176000.00, 82500.00, 'delivered', 'Untuk acara keluarga', '2026-08-02 09:30:00'),
+  ('ORD-20260101-025', 'Bagas Adi', '089678901234', NULL, 'Pickup', 'Cash', 128000.00, 58000.00, 'delivered', NULL, '2026-08-03 12:00:00'),
+  ('ORD-20260101-026', 'Sinta Dewi', '081890123456', 'Jl. Ijen 31, Malang', 'Delivery', 'Transfer', 157000.00, 74000.00, 'delivered', NULL, '2026-08-04 10:30:00'),
+  ('ORD-20260101-027', 'Roni Kusuma', '082012345678', NULL, 'Pickup', 'QRIS', 38000.00, 19000.00, 'delivered', NULL, '2026-08-05 15:00:00'),
+  ('ORD-20260101-028', 'Anisa Rahma', '083234567890', NULL, 'Pickup', 'Cash', 168000.00, 77000.00, 'delivered', NULL, '2026-08-06 11:00:00'),
+  ('ORD-20260101-029', 'Hadi Santoso', '085456789012', 'Jl. Veteran 44, Malang', 'Delivery', 'Transfer', 83000.00, 38000.00, 'delivered', NULL, '2026-08-07 09:00:00'),
+  ('ORD-20260101-030', 'Lina Marta', '087678901234', NULL, 'Pickup', 'QRIS', 47000.00, 25000.00, 'pending', NULL, '2026-08-08 08:00:00'),
+  ('ORD-20260809-001', 'Rizal Mahendra', '081200001111', 'Jl. Soekarno-Hatta 25, Malang', 'Delivery', 'Transfer', 141000.00, 64000.00, 'delivered', NULL, '2026-08-09 09:15:00'),
+  ('ORD-20260809-002', 'Kartika Sari', '081200002222', NULL, 'Pickup', 'QRIS', 45000.00, 20000.00, 'delivered', NULL, '2026-08-09 11:30:00'),
+  ('ORD-20260810-001', 'Agus Prasetyo', '081200003333', 'Jl. Ijen 12, Malang', 'Delivery', 'Transfer', 114000.00, 55000.00, 'delivered', 'Extra saus mentai', '2026-08-10 10:00:00'),
+  ('ORD-20260810-002', 'Maya Indah', '081200004444', NULL, 'Pickup', 'Cash', 140000.00, 64000.00, 'delivered', NULL, '2026-08-10 13:45:00'),
+  ('ORD-20260810-003', 'Fauzan Akbar', '081200005555', 'Perum Griya Shanta B-10, Malang', 'Delivery', 'QRIS', 39000.00, 19500.00, 'delivered', NULL, '2026-08-10 16:00:00'),
+  ('ORD-20260811-001', 'Lina Marlina', '081200006666', NULL, 'Pickup', 'Cash', 94000.00, 44000.00, 'delivered', NULL, '2026-08-11 09:00:00'),
+  ('ORD-20260811-002', 'Tono Sugiarto', '081200007777', 'Jl. Veteran 88, Malang', 'Delivery', 'Transfer', 242000.00, 112000.00, 'delivered', 'Tolong bungkus terpisah', '2026-08-11 11:30:00'),
+  ('ORD-20260811-003', 'Nadia Putri', '081200008888', NULL, 'Pickup', 'QRIS', 115000.00, 52000.00, 'delivered', NULL, '2026-08-11 14:15:00'),
+  ('ORD-20260812-001', 'Kevin Saputra', '081200009999', 'Jl. Kawi 5, Malang', 'Delivery', 'Cash', 100000.00, 47000.00, 'delivered', NULL, '2026-08-12 09:30:00'),
+  ('ORD-20260812-002', 'Ratna Dewi', '081200010000', NULL, 'Pickup', 'Transfer', 94000.00, 44000.00, 'delivered', 'Minta plastik tambahan', '2026-08-12 12:00:00'),
+  ('ORD-20260812-003', 'Irfan Hakim', '081200011111', 'Jl. Dieng 17, Malang', 'Delivery', 'QRIS', 80000.00, 41500.00, 'delivered', NULL, '2026-08-12 15:30:00'),
+  ('ORD-20260813-001', 'Sari Mulyani', '081200012222', NULL, 'Pickup', 'Cash', 70000.00, 32000.00, 'delivered', NULL, '2026-08-13 08:45:00'),
+  ('ORD-20260813-002', 'Joko Widodo', '081200013333', 'Jl. Simpang Borobudur 3, Malang', 'Delivery', 'Transfer', 208000.00, 94000.00, 'delivered', NULL, '2026-08-13 11:00:00'),
+  ('ORD-20260813-003', 'Ayu Lestari', '081200014444', NULL, 'Pickup', 'QRIS', 73000.00, 33000.00, 'delivered', NULL, '2026-08-13 14:30:00'),
+  ('ORD-20260814-001', 'Bambang Sutrisno', '081200015555', 'Jl. Blimbing Indah A-5, Malang', 'Delivery', 'Cash', 171000.00, 78000.00, 'confirmed', 'Kirim jam 11 siang', '2026-08-14 08:00:00'),
+  ('ORD-20260814-002', 'Eka Safitri', '081200016666', NULL, 'Pickup', 'Transfer', 104000.00, 51000.00, 'confirmed', NULL, '2026-08-14 09:30:00'),
+  ('ORD-20260814-003', 'Doni Firmansyah', '081200017777', 'Jl. Sulfat 44, Malang', 'Delivery', 'QRIS', 123000.00, 56000.00, 'preparing', 'Extra keju', '2026-08-14 10:15:00'),
+  ('ORD-20260814-004', 'Winda Kusuma', '081200018888', NULL, 'Pickup', 'Cash', 45000.00, 20000.00, 'pending', NULL, '2026-08-14 11:00:00'),
+  ('ORD-20260814-005', 'Rudi Hartono', '081200019999', 'Jl. Arjuno 7, Malang', 'Delivery', 'Transfer', 212000.00, 100000.00, 'pending', 'Pesanan untuk acara kantor', '2026-08-14 12:30:00');
 
--- Sample Order Items (linking to variant IDs)
+-- Sample Order Items - every row points at a real product_variants link id,
+-- so the v_top_variants reporting view has data to aggregate.
 INSERT INTO `order_items`
   (`order_id`, `product_variant_id`, `product_name`, `variant_label`, `quantity`, `unit_price`, `unit_cost`, `subtotal`)
 VALUES
-  (1,  1,  'Kukus Original',          'Small',       2, 25000, 12000, 50000),
-  (1,  5,  'Mentai Regular',          'Medium',      1, 34000, 17000, 34000),
-  (2,  4,  'Kukus Original',          'Family Pack',  1, 58000, 28000, 58000),
-  (2,  9,  'Cheese Cheddar',          'Small',        1, 31000, 15000, 31000),
-  (3,  4,  'Kukus Original',          'Family Pack',  1, 58000, 28000, 58000),
-  (4,  11, 'Cheese Cheddar',          'Family Pack',  1, 63000, 31000, 63000),
-  (4,  6,  'Mentai Regular',          'Family Pack',  1, 60000, 30000, 60000),
-  (5,  6,  'Mentai Regular',          'Family Pack',  1, 60000, 30000, 60000),
-  (5,  1,  'Kukus Original',          'Small',        1, 25000, 12000, 25000),
-  (5,  2,  'Kukus Original',          'Regular',      1, 28000, 14000, 28000),
-  (6,  10, 'Cheese Cheddar',          'Medium',       1, 40000, 20000, 40000),
-  (6,  2,  'Kukus Original',          'Regular',      1, 28000, 14000, 28000),
-  (7,  12, 'Cheese Cheddar Mix Mentai','Medium',      1, 45000, 22000, 45000),
-  (7,  13, 'Cheese Cheddar Mix Mentai','Family Pack', 1, 65000, 32000, 65000),
-  (8,  6,  'Mentai Regular',          'Family Pack',  1, 60000, 30000, 60000),
-  (8,  2,  'Kukus Original',          'Regular',      1, 28000, 14000, 28000),
-  (9,  3,  'Kukus Original',          'Medium',       1, 43000, 22000, 43000),
-  (10, 14, 'Frozen',                  '10 pcs',       2, 44000, 22000, 88000),
-  (10, 15, 'Frozen',                  '20 pcs',       1, 80000, 40000, 80000),
-  (11, 7,  'Mentai Mix Original',     'Medium',       2, 45000, 22000, 90000),
-  (12, 10, 'Cheese Cheddar',          'Medium',       2, 40000, 20000, 80000),
-  (13, 4,  'Kukus Original',          'Family Pack',  1, 58000, 28000, 58000),
-  (14, 11, 'Cheese Cheddar',          'Family Pack',  1, 63000, 31000, 63000),
-  (14, 8,  'Mentai Mix Original',     'Family Pack',  1, 58000, 28000, 58000),
-  (15, 14, 'Frozen',                  '10 pcs',       1, 44000, 22000, 44000),
-  (16, 15, 'Frozen',                  '20 pcs',       2, 80000, 40000,160000),
-  (16, 1,  'Kukus Original',          'Small',        1, 25000, 12000, 25000),
-  (17, 5,  'Mentai Regular',          'Medium',       2, 34000, 17000, 68000),
-  (18, 12, 'Cheese Cheddar Mix Mentai','Medium',      2, 45000, 22000, 90000),
-  (19, 6,  'Mentai Regular',          'Family Pack',  1, 60000, 30000, 60000),
-  (20, 4,  'Kukus Original',          'Family Pack',  1, 58000, 28000, 58000),
-  (21, 8,  'Mentai Mix Original',     'Family Pack',  2, 58000, 28000,116000),
-  (22, 6,  'Mentai Regular',          'Family Pack',  1, 60000, 30000, 60000),
-  (22, 9,  'Cheese Cheddar',          'Small',        1, 31000, 15000, 31000),
-  (23, 3,  'Kukus Original',          'Medium',       1, 43000, 22000, 43000),
-  (24, 13, 'Cheese Cheddar Mix Mentai','Family Pack', 2, 65000, 32000,130000),
-  (25, 10, 'Cheese Cheddar',          'Medium',       1, 40000, 20000, 40000),
-  (26, 11, 'Cheese Cheddar',          'Family Pack',  1, 63000, 31000, 63000),
-  (26, 2,  'Kukus Original',          'Regular',      1, 28000, 14000, 28000),
-  (27, 4,  'Kukus Original',          'Family Pack',  1, 58000, 28000, 58000),
-  (28, 6,  'Mentai Regular',          'Family Pack',  1, 60000, 30000, 60000),
-  (28, 9,  'Cheese Cheddar',          'Small',        1, 31000, 15000, 31000),
-  (29, 8,  'Mentai Mix Original',     'Family Pack',  2, 58000, 28000,116000),
-  (30, 13, 'Cheese Cheddar Mix Mentai','Family Pack', 1, 65000, 32000, 65000);
+  (1, 1, 'Dimsum Original', '4 pcs', 2, 28000.00, 15000.00, 56000.00),
+  (1, 5, 'Dimsum Mentai', '6 pcs', 1, 45000.00, 25000.00, 45000.00),
+  (2, 3, 'Dimsum Original', '12 pcs', 1, 70000.00, 38000.00, 70000.00),
+  (2, 1, 'Dimsum Original', '4 pcs', 1, 28000.00, 15000.00, 28000.00),
+  (3, 6, 'Dimsum Mentai', '12 pcs', 1, 85000.00, 47000.00, 85000.00),
+  (3, 9, 'Es Teh Manis', 'Regular', 2, 8000.00, 2500.00, 16000.00),
+  (4, 2, 'Dimsum Original', '6 pcs', 2, 38000.00, 20000.00, 76000.00),
+  (4, 4, 'Dimsum Mentai', '4 pcs', 1, 31000.00, 17000.00, 31000.00),
+  (5, 8, 'Nasi Mandhi Ayam', '12 pcs', 1, 72000.00, 36000.00, 72000.00),
+  (6, 5, 'Dimsum Mentai', '6 pcs', 1, 45000.00, 25000.00, 45000.00),
+  (6, 3, 'Dimsum Original', '12 pcs', 2, 70000.00, 38000.00, 140000.00),
+  (7, 1, 'Dimsum Original', '4 pcs', 2, 28000.00, 15000.00, 56000.00),
+  (7, 2, 'Dimsum Original', '6 pcs', 1, 38000.00, 20000.00, 38000.00),
+  (7, 9, 'Es Teh Manis', 'Regular', 1, 8000.00, 2500.00, 8000.00),
+  (8, 7, 'Nasi Mandhi Ayam', '6 pcs', 1, 38000.00, 19000.00, 38000.00),
+  (8, 4, 'Dimsum Mentai', '4 pcs', 1, 31000.00, 17000.00, 31000.00),
+  (9, 3, 'Dimsum Original', '12 pcs', 1, 70000.00, 38000.00, 70000.00),
+  (10, 6, 'Dimsum Mentai', '12 pcs', 2, 85000.00, 47000.00, 170000.00),
+  (10, 2, 'Dimsum Original', '6 pcs', 1, 38000.00, 20000.00, 38000.00),
+  (11, 4, 'Dimsum Mentai', '4 pcs', 1, 31000.00, 17000.00, 31000.00),
+  (11, 1, 'Dimsum Original', '4 pcs', 1, 28000.00, 15000.00, 28000.00),
+  (12, 7, 'Nasi Mandhi Ayam', '6 pcs', 1, 38000.00, 19000.00, 38000.00),
+  (12, 9, 'Es Teh Manis', 'Regular', 2, 8000.00, 2500.00, 16000.00),
+  (13, 5, 'Dimsum Mentai', '6 pcs', 2, 45000.00, 25000.00, 90000.00),
+  (14, 2, 'Dimsum Original', '6 pcs', 1, 38000.00, 20000.00, 38000.00),
+  (14, 3, 'Dimsum Original', '12 pcs', 1, 70000.00, 38000.00, 70000.00),
+  (15, 1, 'Dimsum Original', '4 pcs', 1, 28000.00, 15000.00, 28000.00),
+  (15, 6, 'Dimsum Mentai', '12 pcs', 2, 85000.00, 47000.00, 170000.00),
+  (16, 8, 'Nasi Mandhi Ayam', '12 pcs', 2, 72000.00, 36000.00, 144000.00),
+  (16, 4, 'Dimsum Mentai', '4 pcs', 1, 31000.00, 17000.00, 31000.00),
+  (17, 3, 'Dimsum Original', '12 pcs', 1, 70000.00, 38000.00, 70000.00),
+  (17, 7, 'Nasi Mandhi Ayam', '6 pcs', 1, 38000.00, 19000.00, 38000.00),
+  (18, 5, 'Dimsum Mentai', '6 pcs', 1, 45000.00, 25000.00, 45000.00),
+  (18, 2, 'Dimsum Original', '6 pcs', 2, 38000.00, 20000.00, 76000.00),
+  (19, 1, 'Dimsum Original', '4 pcs', 2, 28000.00, 15000.00, 56000.00),
+  (20, 9, 'Es Teh Manis', 'Regular', 1, 8000.00, 2500.00, 8000.00),
+  (20, 4, 'Dimsum Mentai', '4 pcs', 1, 31000.00, 17000.00, 31000.00),
+  (21, 6, 'Dimsum Mentai', '12 pcs', 1, 85000.00, 47000.00, 85000.00),
+  (21, 3, 'Dimsum Original', '12 pcs', 2, 70000.00, 38000.00, 140000.00),
+  (22, 2, 'Dimsum Original', '6 pcs', 2, 38000.00, 20000.00, 76000.00),
+  (22, 7, 'Nasi Mandhi Ayam', '6 pcs', 1, 38000.00, 19000.00, 38000.00),
+  (23, 4, 'Dimsum Mentai', '4 pcs', 1, 31000.00, 17000.00, 31000.00),
+  (24, 1, 'Dimsum Original', '4 pcs', 1, 28000.00, 15000.00, 28000.00),
+  (24, 3, 'Dimsum Original', '12 pcs', 2, 70000.00, 38000.00, 140000.00),
+  (24, 9, 'Es Teh Manis', 'Regular', 1, 8000.00, 2500.00, 8000.00),
+  (25, 5, 'Dimsum Mentai', '6 pcs', 2, 45000.00, 25000.00, 90000.00),
+  (25, 2, 'Dimsum Original', '6 pcs', 1, 38000.00, 20000.00, 38000.00),
+  (26, 8, 'Nasi Mandhi Ayam', '12 pcs', 1, 72000.00, 36000.00, 72000.00),
+  (26, 6, 'Dimsum Mentai', '12 pcs', 1, 85000.00, 47000.00, 85000.00),
+  (27, 7, 'Nasi Mandhi Ayam', '6 pcs', 1, 38000.00, 19000.00, 38000.00),
+  (28, 3, 'Dimsum Original', '12 pcs', 2, 70000.00, 38000.00, 140000.00),
+  (28, 1, 'Dimsum Original', '4 pcs', 1, 28000.00, 15000.00, 28000.00),
+  (29, 2, 'Dimsum Original', '6 pcs', 1, 38000.00, 20000.00, 38000.00),
+  (29, 5, 'Dimsum Mentai', '6 pcs', 1, 45000.00, 25000.00, 45000.00),
+  (30, 4, 'Dimsum Mentai', '4 pcs', 1, 31000.00, 17000.00, 31000.00),
+  (30, 9, 'Es Teh Manis', 'Regular', 2, 8000.00, 2500.00, 16000.00),
+  (31, 1, 'Dimsum Original', '4 pcs', 2, 28000.00, 15000.00, 56000.00),
+  (31, 6, 'Dimsum Mentai', '12 pcs', 1, 85000.00, 47000.00, 85000.00),
+  (32, 5, 'Dimsum Mentai', '6 pcs', 1, 45000.00, 25000.00, 45000.00),
+  (33, 7, 'Nasi Mandhi Ayam', '6 pcs', 1, 38000.00, 19000.00, 38000.00),
+  (33, 2, 'Dimsum Original', '6 pcs', 2, 38000.00, 20000.00, 76000.00),
+  (34, 3, 'Dimsum Original', '12 pcs', 2, 70000.00, 38000.00, 140000.00),
+  (35, 4, 'Dimsum Mentai', '4 pcs', 1, 31000.00, 17000.00, 31000.00),
+  (35, 9, 'Es Teh Manis', 'Regular', 1, 8000.00, 2500.00, 8000.00),
+  (36, 2, 'Dimsum Original', '6 pcs', 1, 38000.00, 20000.00, 38000.00),
+  (36, 1, 'Dimsum Original', '4 pcs', 2, 28000.00, 15000.00, 56000.00),
+  (37, 6, 'Dimsum Mentai', '12 pcs', 2, 85000.00, 47000.00, 170000.00),
+  (37, 8, 'Nasi Mandhi Ayam', '12 pcs', 1, 72000.00, 36000.00, 72000.00),
+  (38, 3, 'Dimsum Original', '12 pcs', 1, 70000.00, 38000.00, 70000.00),
+  (38, 5, 'Dimsum Mentai', '6 pcs', 1, 45000.00, 25000.00, 45000.00),
+  (39, 7, 'Nasi Mandhi Ayam', '6 pcs', 1, 38000.00, 19000.00, 38000.00),
+  (39, 4, 'Dimsum Mentai', '4 pcs', 2, 31000.00, 17000.00, 62000.00),
+  (40, 1, 'Dimsum Original', '4 pcs', 2, 28000.00, 15000.00, 56000.00),
+  (40, 2, 'Dimsum Original', '6 pcs', 1, 38000.00, 20000.00, 38000.00),
+  (41, 8, 'Nasi Mandhi Ayam', '12 pcs', 1, 72000.00, 36000.00, 72000.00),
+  (41, 9, 'Es Teh Manis', 'Regular', 1, 8000.00, 2500.00, 8000.00),
+  (42, 3, 'Dimsum Original', '12 pcs', 1, 70000.00, 38000.00, 70000.00),
+  (43, 6, 'Dimsum Mentai', '12 pcs', 2, 85000.00, 47000.00, 170000.00),
+  (43, 2, 'Dimsum Original', '6 pcs', 1, 38000.00, 20000.00, 38000.00),
+  (44, 1, 'Dimsum Original', '4 pcs', 1, 28000.00, 15000.00, 28000.00),
+  (44, 5, 'Dimsum Mentai', '6 pcs', 1, 45000.00, 25000.00, 45000.00),
+  (45, 4, 'Dimsum Mentai', '4 pcs', 1, 31000.00, 17000.00, 31000.00),
+  (45, 3, 'Dimsum Original', '12 pcs', 2, 70000.00, 38000.00, 140000.00),
+  (46, 7, 'Nasi Mandhi Ayam', '6 pcs', 2, 38000.00, 19000.00, 76000.00),
+  (46, 1, 'Dimsum Original', '4 pcs', 1, 28000.00, 15000.00, 28000.00),
+  (47, 2, 'Dimsum Original', '6 pcs', 1, 38000.00, 20000.00, 38000.00),
+  (47, 6, 'Dimsum Mentai', '12 pcs', 1, 85000.00, 47000.00, 85000.00),
+  (48, 5, 'Dimsum Mentai', '6 pcs', 1, 45000.00, 25000.00, 45000.00),
+  (49, 3, 'Dimsum Original', '12 pcs', 2, 70000.00, 38000.00, 140000.00),
+  (49, 8, 'Nasi Mandhi Ayam', '12 pcs', 1, 72000.00, 36000.00, 72000.00);
 
--- Sample Promotions
+-- Promotions
 INSERT INTO `promotions` (`name`, `description`, `discount_type`, `discount_value`, `start_date`, `end_date`, `is_active`) VALUES
-  ('Promo Lebaran', 'Diskon spesial Lebaran untuk semua produk Kukus', 'percent', 10.00, '2026-03-28', '2026-04-07', 0),
-  ('Weekend Spesial', 'Diskon akhir pekan untuk Mentai & Cheese', 'percent', 15.00, '2026-08-08', '2026-08-31', 1),
-  ('Buy 2 Get Disc', 'Beli 2 Family Pack hemat Rp 10.000', 'fixed', 10000.00, '2026-08-01', '2026-08-15', 1);
+  ('Promo Lebaran', 'Diskon spesial Lebaran untuk semua produk Dimsum', 'percent', 10.00, '2026-03-28', '2026-04-07', 0),
+  ('Weekend Spesial', 'Diskon akhir pekan untuk Dimsum Mentai', 'percent', 15.00, '2026-08-08', '2026-08-31', 1),
+  ('Hemat Berbagi', 'Potongan Rp 5.000 untuk Paket Mandhi Komplit', 'fixed', 5000.00, '2026-08-01', '2026-08-31', 1);
 
+-- Product-level promotion targets (product ids 1-4 as seeded above)
 INSERT INTO `promotion_products` (`promotion_id`, `product_id`) VALUES
-  (1, 1),
-  (2, 2), (2, 3), (2, 4), (2, 5),
-  (3, 1), (3, 2), (3, 3), (3, 4), (3, 5), (3, 6);
+  (1, 1), (1, 2),
+  (2, 2),
+  (3, 3);
+
+-- Variant-level promotion targets (product_variants link ids)
+INSERT INTO `promotion_variants` (`promotion_id`, `product_variant_id`) VALUES
+  (1, 1), (1, 2), (1, 3), (1, 4), (1, 5), (1, 6),
+  (2, 5),
+  (3, 8);
+
+-- Inventory Logs (opening stock, then the quantities sold above)
+-- Opening stock == the stock seeded in product_variants + everything sold
+-- in the orders above, so the ledger reconciles with the current stock.
+INSERT INTO `inventory_logs` (`product_variant_id`, `change_qty`, `reason`, `created_at`) VALUES
+  (1, 59, 'Stok awal', '2026-07-10 07:00:00'),
+  (2, 52, 'Stok awal', '2026-07-10 07:00:00'),
+  (3, 35, 'Stok awal', '2026-07-10 07:00:00'),
+  (4, 51, 'Stok awal', '2026-07-10 07:00:00'),
+  (5, 42, 'Stok awal', '2026-07-10 07:00:00'),
+  (6, 25, 'Stok awal', '2026-07-10 07:00:00'),
+  (7, 34, 'Stok awal', '2026-07-10 07:00:00'),
+  (8, 17, 'Stok awal', '2026-07-10 07:00:00'),
+  (9, 111, 'Stok awal', '2026-07-10 07:00:00'),
+  (1, -19, 'Penjualan periode Juli-Agustus 2026', '2026-07-15 17:00:00'),
+  (4, -11, 'Penjualan periode Juli-Agustus 2026', '2026-07-18 17:00:00'),
+  (2, -17, 'Penjualan periode Juli-Agustus 2026', '2026-07-22 17:00:00'),
+  (7,  -9, 'Penjualan periode Juli-Agustus 2026', '2026-07-26 17:00:00'),
+  (5, -12, 'Penjualan periode Juli-Agustus 2026', '2026-07-30 17:00:00'),
+  (9, -11, 'Penjualan periode Juli-Agustus 2026', '2026-08-02 17:00:00'),
+  (3, -20, 'Penjualan periode Juli-Agustus 2026', '2026-08-06 17:00:00'),
+  (6, -13, 'Penjualan periode Juli-Agustus 2026', '2026-08-10 17:00:00'),
+  (8,  -7, 'Penjualan periode Juli-Agustus 2026', '2026-08-14 17:00:00');
 
 -- ============================================================
 -- ADDITIONAL DUMMY DATA
@@ -450,6 +705,7 @@ INSERT INTO `expenses` (`purpose`, `quantity`, `original_price`, `created_at`) V
   ('Box packaging premium',         50, 3500,   '2026-07-16 10:00:00'),
   ('Stiker label produk',           100, 500,   '2026-07-16 10:00:00'),
   ('Minyak goreng 2L',               2, 38000,  '2026-07-18 08:30:00'),
+  ('Beras basmati 5kg',              2, 95000,  '2026-07-19 08:00:00'),
   ('Bahan baku kulit dimsum',        5, 35000,  '2026-07-22 08:00:00'),
   ('Daging ayam fillet',             4, 45000,  '2026-07-22 08:00:00'),
   ('Saus mentai',                    3, 28000,  '2026-07-25 09:00:00'),
@@ -464,135 +720,9 @@ INSERT INTO `expenses` (`purpose`, `quantity`, `original_price`, `created_at`) V
   ('Box packaging premium',         80, 3500,   '2026-08-05 10:00:00'),
   ('Gas LPG 3kg',                    3, 22000,  '2026-08-06 07:30:00'),
   ('Serbet & tisu makan',           10, 8000,   '2026-08-07 08:00:00'),
-  ('Plastik vacuum frozen',         50, 2000,   '2026-08-08 09:00:00'),
+  ('Teh tubruk 1kg',                 2, 30000,  '2026-08-08 09:00:00'),
   ('Biaya kurir GoSend',            12, 15000,  '2026-08-10 12:00:00');
 
--- More Orders (Agustus 2026 — recent, mixed statuses)
-INSERT INTO `orders`
-  (`order_number`, `customer_name`, `customer_phone`, `customer_address`, `delivery_method`, `payment_method`, `total_price`, `profit`, `status`, `notes`, `created_at`)
-VALUES
-  ('ORD-20260809-001', 'Rizal Mahendra',  '081200001111', 'Jl. Soekarno-Hatta 25, Malang',     'Delivery', 'Transfer', 118000, 59000, 'delivered', NULL,                         '2026-08-09 09:15:00'),
-  ('ORD-20260809-002', 'Kartika Sari',    '081200002222', NULL,                                  'Pickup',   'QRIS',     68000,  34000, 'delivered', NULL,                         '2026-08-09 11:30:00'),
-  ('ORD-20260810-001', 'Agus Prasetyo',   '081200003333', 'Jl. Ijen 12, Malang',                'Delivery', 'Transfer', 151000, 75000, 'delivered', 'Extra saus mentai',           '2026-08-10 10:00:00'),
-  ('ORD-20260810-002', 'Maya Indah',      '081200004444', NULL,                                  'Pickup',   'Cash',     86000,  43000, 'delivered', NULL,                         '2026-08-10 13:45:00'),
-  ('ORD-20260810-003', 'Fauzan Akbar',    '081200005555', 'Perum Griya Shanta B-10, Malang',    'Delivery', 'QRIS',     125000, 62000, 'delivered', NULL,                         '2026-08-10 16:00:00'),
-  ('ORD-20260811-001', 'Lina Marlina',    '081200006666', NULL,                                  'Pickup',   'Cash',     50000,  26000, 'delivered', NULL,                         '2026-08-11 09:00:00'),
-  ('ORD-20260811-002', 'Tono Sugiarto',   '081200007777', 'Jl. Veteran 88, Malang',             'Delivery', 'Transfer', 186000, 93000, 'delivered', 'Tolong bungkus terpisah',     '2026-08-11 11:30:00'),
-  ('ORD-20260811-003', 'Nadia Putri',     '081200008888', NULL,                                  'Pickup',   'QRIS',     91000,  45000, 'delivered', NULL,                         '2026-08-11 14:15:00'),
-  ('ORD-20260812-001', 'Kevin Saputra',   '081200009999', 'Jl. Kawi 5, Malang',                 'Delivery', 'Cash',     103000, 51000, 'delivered', NULL,                         '2026-08-12 09:30:00'),
-  ('ORD-20260812-002', 'Ratna Dewi',      '081200010000', NULL,                                  'Pickup',   'Transfer', 145000, 72000, 'delivered', 'Minta plastik tambahan',      '2026-08-12 12:00:00'),
-  ('ORD-20260812-003', 'Irfan Hakim',     '081200011111', 'Jl. Dieng 17, Malang',               'Delivery', 'QRIS',     80000,  40000, 'delivered', NULL,                         '2026-08-12 15:30:00'),
-  ('ORD-20260813-001', 'Sari Mulyani',    '081200012222', NULL,                                  'Pickup',   'Cash',     134000, 67000, 'delivered', NULL,                         '2026-08-13 08:45:00'),
-  ('ORD-20260813-002', 'Joko Widodo',     '081200013333', 'Jl. Simpang Borobudur 3, Malang',    'Delivery', 'Transfer', 168000, 84000, 'delivered', NULL,                         '2026-08-13 11:00:00'),
-  ('ORD-20260813-003', 'Ayu Lestari',     '081200014444', NULL,                                  'Pickup',   'QRIS',     56000,  28000, 'delivered', NULL,                         '2026-08-13 14:30:00'),
-  ('ORD-20260814-001', 'Bambang Sutrisno','081200015555', 'Jl. Blimbing Indah A-5, Malang',     'Delivery', 'Cash',     195000, 97000, 'confirmed','Kirim jam 11 siang',           '2026-08-14 08:00:00'),
-  ('ORD-20260814-002', 'Eka Safitri',     '081200016666', NULL,                                  'Pickup',   'Transfer', 71000,  35000, 'confirmed',NULL,                          '2026-08-14 09:30:00'),
-  ('ORD-20260814-003', 'Doni Firmansyah', '081200017777', 'Jl. Sulfat 44, Malang',              'Delivery', 'QRIS',     110000, 55000, 'preparing','Extra keju',                   '2026-08-14 10:15:00'),
-  ('ORD-20260814-004', 'Winda Kusuma',    '081200018888', NULL,                                  'Pickup',   'Cash',     43000,  21000, 'pending',  NULL,                          '2026-08-14 11:00:00'),
-  ('ORD-20260814-005', 'Rudi Hartono',    '081200019999', 'Jl. Arjuno 7, Malang',               'Delivery', 'Transfer', 160000, 80000, 'pending',  'Pesanan untuk acara kantor',  '2026-08-14 12:30:00');
-
--- Order Items for the new orders (order IDs 31-49)
-INSERT INTO `order_items`
-  (`order_id`, `product_variant_id`, `product_name`, `variant_label`, `quantity`, `unit_price`, `unit_cost`, `subtotal`)
-VALUES
-  -- ORD-20260809-001 (id=31): 118000
-  (31, 4,  'Kukus Original',           'Family Pack',  1, 58000, 28000,  58000),
-  (31, 6,  'Mentai Regular',           'Family Pack',  1, 60000, 30000,  60000),
-  -- ORD-20260809-002 (id=32): 68000
-  (32, 5,  'Mentai Regular',           'Medium',       2, 34000, 17000,  68000),
-  -- ORD-20260810-001 (id=33): 151000
-  (33, 7,  'Mentai Mix Original',      'Medium',       2, 45000, 22000,  90000),
-  (33, 9,  'Cheese Cheddar',           'Small',        1, 31000, 15000,  31000),
-  (33, 2,  'Kukus Original',           'Regular',      1, 28000, 14000,  28000),
-  -- ORD-20260810-002 (id=34): 86000
-  (34, 1,  'Kukus Original',           'Small',        2, 25000, 12000,  50000),
-  (34, 5,  'Mentai Regular',           'Medium',       1, 34000, 17000,  34000),
-  -- ORD-20260810-003 (id=35): 125000
-  (35, 13, 'Cheese Cheddar Mix Mentai','Family Pack',  1, 65000, 32000,  65000),
-  (35, 6,  'Mentai Regular',           'Family Pack',  1, 60000, 30000,  60000),
-  -- ORD-20260811-001 (id=36): 50000
-  (36, 1,  'Kukus Original',           'Small',        2, 25000, 12000,  50000),
-  -- ORD-20260811-002 (id=37): 186000
-  (37, 15, 'Frozen',                   '20 pcs',       2, 80000, 40000, 160000),
-  (37, 2,  'Kukus Original',           'Regular',      1, 28000, 14000,  28000),
-  -- ORD-20260811-003 (id=38): 91000
-  (38, 9,  'Cheese Cheddar',           'Small',        1, 31000, 15000,  31000),
-  (38, 6,  'Mentai Regular',           'Family Pack',  1, 60000, 30000,  60000),
-  -- ORD-20260812-001 (id=39): 103000
-  (39, 3,  'Kukus Original',           'Medium',       1, 43000, 22000,  43000),
-  (39, 6,  'Mentai Regular',           'Family Pack',  1, 60000, 30000,  60000),
-  -- ORD-20260812-002 (id=40): 145000
-  (40, 13, 'Cheese Cheddar Mix Mentai','Family Pack',  1, 65000, 32000,  65000),
-  (40, 15, 'Frozen',                   '20 pcs',       1, 80000, 40000,  80000),
-  -- ORD-20260812-003 (id=41): 80000
-  (41, 15, 'Frozen',                   '20 pcs',       1, 80000, 40000,  80000),
-  -- ORD-20260813-001 (id=42): 134000
-  (42, 11, 'Cheese Cheddar',           'Family Pack',  1, 63000, 31000,  63000),
-  (42, 10, 'Cheese Cheddar',           'Medium',       1, 40000, 20000,  40000),
-  (42, 9,  'Cheese Cheddar',           'Small',        1, 31000, 15000,  31000),
-  -- ORD-20260813-002 (id=43): 168000
-  (43, 14, 'Frozen',                   '10 pcs',       2, 44000, 22000,  88000),
-  (43, 15, 'Frozen',                   '20 pcs',       1, 80000, 40000,  80000),
-  -- ORD-20260813-003 (id=44): 56000
-  (44, 2,  'Kukus Original',           'Regular',      2, 28000, 14000,  56000),
-  -- ORD-20260814-001 (id=45): 195000
-  (45, 13, 'Cheese Cheddar Mix Mentai','Family Pack',  2, 65000, 32000, 130000),
-  (45, 12, 'Cheese Cheddar Mix Mentai','Medium',       1, 45000, 22000,  45000),
-  (45, 1,  'Kukus Original',           'Small',        1, 25000, 12000,  25000),
-  -- ORD-20260814-002 (id=46): 71000
-  (46, 10, 'Cheese Cheddar',           'Medium',       1, 40000, 20000,  40000),
-  (46, 9,  'Cheese Cheddar',           'Small',        1, 31000, 15000,  31000),
-  -- ORD-20260814-003 (id=47): 110000
-  (47, 7,  'Mentai Mix Original',      'Medium',       2, 45000, 22000,  90000),
-  (47, 1,  'Kukus Original',           'Small',        1, 25000, 12000,  25000),
-  -- ORD-20260814-004 (id=48): 43000
-  (48, 3,  'Kukus Original',           'Medium',       1, 43000, 22000,  43000),
-  -- ORD-20260814-005 (id=49): 160000
-  (49, 15, 'Frozen',                   '20 pcs',       2, 80000, 40000, 160000);
-
--- Inventory Logs (restocks and sales)
-INSERT INTO `inventory_logs` (`product_variant_id`, `change_qty`, `reason`, `created_at`) VALUES
-  (1,   50, 'Restock awal',              '2026-07-10 07:00:00'),
-  (2,   50, 'Restock awal',              '2026-07-10 07:00:00'),
-  (3,   30, 'Restock awal',              '2026-07-10 07:00:00'),
-  (4,   20, 'Restock awal',              '2026-07-10 07:00:00'),
-  (5,   40, 'Restock awal',              '2026-07-10 07:00:00'),
-  (6,   20, 'Restock awal',              '2026-07-10 07:00:00'),
-  (7,   30, 'Restock awal',              '2026-07-10 07:00:00'),
-  (8,   20, 'Restock awal',              '2026-07-10 07:00:00'),
-  (9,   40, 'Restock awal',              '2026-07-10 07:00:00'),
-  (10,  30, 'Restock awal',              '2026-07-10 07:00:00'),
-  (11,  20, 'Restock awal',              '2026-07-10 07:00:00'),
-  (12,  30, 'Restock awal',              '2026-07-10 07:00:00'),
-  (13,  20, 'Restock awal',              '2026-07-10 07:00:00'),
-  (14,  60, 'Restock awal',              '2026-07-10 07:00:00'),
-  (15,  30, 'Restock awal',              '2026-07-10 07:00:00'),
-  (1,  -5,  'Penjualan harian',          '2026-07-15 17:00:00'),
-  (5,  -3,  'Penjualan harian',          '2026-07-15 17:00:00'),
-  (6,  -4,  'Penjualan harian',          '2026-07-18 17:00:00'),
-  (9,  -2,  'Penjualan harian',          '2026-07-20 17:00:00'),
-  (14, -3,  'Penjualan harian',          '2026-07-22 17:00:00'),
-  (1,   30, 'Restock mingguan',          '2026-07-25 07:00:00'),
-  (2,   30, 'Restock mingguan',          '2026-07-25 07:00:00'),
-  (5,   20, 'Restock mingguan',          '2026-07-25 07:00:00'),
-  (6,   15, 'Restock mingguan',          '2026-07-25 07:00:00'),
-  (9,   20, 'Restock mingguan',          '2026-07-25 07:00:00'),
-  (13, -1,  'Rusak/expired',             '2026-07-28 08:00:00'),
-  (15, -2,  'Penjualan harian',          '2026-07-30 17:00:00'),
-  (1,   40, 'Restock Agustus',           '2026-08-01 07:00:00'),
-  (2,   40, 'Restock Agustus',           '2026-08-01 07:00:00'),
-  (5,   30, 'Restock Agustus',           '2026-08-01 07:00:00'),
-  (6,   20, 'Restock Agustus',           '2026-08-01 07:00:00'),
-  (7,   20, 'Restock Agustus',           '2026-08-01 07:00:00'),
-  (9,   25, 'Restock Agustus',           '2026-08-01 07:00:00'),
-  (10,  20, 'Restock Agustus',           '2026-08-01 07:00:00'),
-  (13,  15, 'Restock Agustus',           '2026-08-01 07:00:00'),
-  (14,  40, 'Restock Agustus',           '2026-08-01 07:00:00'),
-  (15,  20, 'Restock Agustus',           '2026-08-01 07:00:00'),
-  (1,  -8,  'Penjualan harian',          '2026-08-10 17:00:00'),
-  (6,  -6,  'Penjualan harian',          '2026-08-10 17:00:00'),
-  (13, -4,  'Penjualan harian',          '2026-08-12 17:00:00'),
-  (15, -6,  'Penjualan harian',          '2026-08-13 17:00:00');
 
 -- ------------------------------------------------------------
 -- Table: out_of_stock_settings

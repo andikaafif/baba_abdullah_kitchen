@@ -20,14 +20,65 @@ const storage = multer.diskStorage({
 const upload = multer({ storage, limits: { fileSize: 5 * 1024 * 1024 } });
 
 /**
+ * Attach the shared-library variant fields to each link row.
+ * product_variants holds price/stock per product; the label and
+ * piece count live once in `variants` and are joined in here.
+ */
+async function attachVariants(products: any[]) {
+  const ids = products.map((p) => p.id);
+  const map: Record<number, any[]> = {};
+  if (ids.length === 0) return products;
+
+  const [rows] = await pool.query<any[]>(
+    `SELECT pv.id, pv.product_id, pv.variant_id, pv.price, pv.cost_price, pv.stock,
+            v.name AS label, v.pcs, v.sort_order
+     FROM product_variants pv
+     JOIN variants v ON v.id = pv.variant_id
+     WHERE pv.product_id IN (${ids.map(() => '?').join(',')})
+     ORDER BY v.sort_order, pv.id`,
+    ids
+  );
+  for (const r of rows) {
+    (map[r.product_id] ??= []).push(r);
+  }
+  return products.map((p) => ({ ...p, variants: map[p.id] ?? [] }));
+}
+
+/** Attach the add-ons each product is allowed to offer. */
+async function attachAddons(products: any[]) {
+  const ids = products.map((p) => p.id);
+  const map: Record<number, any[]> = {};
+  if (ids.length === 0) return products;
+
+  const [rows] = await pool.query<any[]>(
+    `SELECT pa.product_id, a.id, a.name, a.price, a.cost_price, a.sort_order
+     FROM product_addons pa
+     JOIN addons a ON a.id = pa.addon_id
+     WHERE pa.product_id IN (${ids.map(() => '?').join(',')}) AND a.is_active = 1
+     ORDER BY a.sort_order, a.id`,
+    ids
+  );
+  for (const r of rows) {
+    (map[r.product_id] ??= []).push({
+      id: r.id, name: r.name, price: r.price, cost_price: r.cost_price,
+    });
+  }
+  return products.map((p) => ({ ...p, addons: map[p.id] ?? [] }));
+}
+
+/**
  * @openapi
  * /api/products:
  *   get:
- *     summary: List all products with variants and category
+ *     summary: List products with variants, category, subcategory and add-ons
  *     tags: [Products]
  *     parameters:
  *       - in: query
  *         name: category_id
+ *         schema:
+ *           type: integer
+ *       - in: query
+ *         name: subcategory_id
  *         schema:
  *           type: integer
  *       - in: query
@@ -44,42 +95,26 @@ const upload = multer({ storage, limits: { fileSize: 5 * 1024 * 1024 } });
  *         description: Array of products
  */
 router.get('/', async (req: Request, res: Response) => {
-  const { category_id, is_active, search } = req.query as Record<string, string>;
+  const { category_id, subcategory_id, is_active, search } = req.query as Record<string, string>;
   let sql = `
-    SELECT p.*, c.name AS category_name
+    SELECT p.*, c.name AS category_name, c.slug AS category_slug,
+           s.name AS subcategory_name, s.slug AS subcategory_slug
     FROM products p
     LEFT JOIN categories c ON c.id = p.category_id
+    LEFT JOIN subcategories s ON s.id = p.subcategory_id
     WHERE 1=1
   `;
   const params: unknown[] = [];
 
   if (category_id) { sql += ' AND p.category_id = ?'; params.push(category_id); }
+  if (subcategory_id) { sql += ' AND p.subcategory_id = ?'; params.push(subcategory_id); }
   if (is_active !== undefined) { sql += ' AND p.is_active = ?'; params.push(is_active); }
   if (search) { sql += ' AND p.name LIKE ?'; params.push(`%${search}%`); }
 
-  sql += ' ORDER BY p.created_at DESC';
+  sql += ' ORDER BY c.sort_order, s.sort_order, p.created_at DESC';
 
   const [rows] = await pool.query<any[]>(sql, params);
-
-  // Fetch variants for all products
-  const productIds = rows.map((r) => r.id);
-  let variantsMap: Record<number, any[]> = {};
-  if (productIds.length > 0) {
-    const [variants] = await pool.query<any[]>(
-      `SELECT * FROM product_variants WHERE product_id IN (${productIds.map(() => '?').join(',')}) ORDER BY id`,
-      productIds
-    );
-    for (const v of variants) {
-      if (!variantsMap[v.product_id]) variantsMap[v.product_id] = [];
-      variantsMap[v.product_id].push(v);
-    }
-  }
-
-  const products = rows.map((r) => ({
-    ...r,
-    variants: variantsMap[r.id] || [],
-  }));
-  res.json(products);
+  res.json(await attachAddons(await attachVariants(rows)));
 });
 
 /**
@@ -91,17 +126,18 @@ router.get('/', async (req: Request, res: Response) => {
  */
 router.get('/:id', async (req: Request, res: Response) => {
   const [rows] = await pool.query<any[]>(
-    `SELECT p.*, c.name AS category_name FROM products p
+    `SELECT p.*, c.name AS category_name, c.slug AS category_slug,
+            s.name AS subcategory_name, s.slug AS subcategory_slug
+     FROM products p
      LEFT JOIN categories c ON c.id = p.category_id
+     LEFT JOIN subcategories s ON s.id = p.subcategory_id
      WHERE p.id = ?`,
     [req.params.id]
   );
   if (!rows[0]) { res.status(404).json({ error: 'Not found' }); return; }
-  const [variants] = await pool.query<any[]>(
-    'SELECT * FROM product_variants WHERE product_id = ? ORDER BY id',
-    [req.params.id]
-  );
-  res.json({ ...rows[0], variants });
+  const [withVariants] = await attachVariants(rows);
+  const [product] = await attachAddons([withVariants]);
+  res.json(product);
 });
 
 /**
@@ -123,6 +159,8 @@ router.get('/:id', async (req: Request, res: Response) => {
  *                 type: string
  *               category_id:
  *                 type: integer
+ *               subcategory_id:
+ *                 type: integer
  *               description:
  *                 type: string
  *               photo:
@@ -130,11 +168,15 @@ router.get('/:id', async (req: Request, res: Response) => {
  *                 format: binary
  *               variants:
  *                 type: string
- *                 description: JSON array of variants
+ *                 description: JSON array of { variant_id, price, cost_price, stock }
+ *               addon_ids:
+ *                 type: string
+ *                 description: JSON array of add-on ids
  */
 router.post('/', authMiddleware, upload.single('photo'), async (req: Request, res: Response) => {
-  const { name, category_id, description } = req.body as Record<string, string>;
+  const { name, category_id, subcategory_id, description, is_active } = req.body as Record<string, string>;
   const variantsRaw = req.body.variants as string | undefined;
+  const addonIdsRaw = req.body.addon_ids as string | undefined;
   const photo_url = req.file
     ? `/uploads/${req.file.filename}`
     : (req.body.photo_url as string | undefined) || null;
@@ -143,19 +185,34 @@ router.post('/', authMiddleware, upload.single('photo'), async (req: Request, re
   try {
     await conn.beginTransaction();
     const [result] = await conn.query<any>(
-      'INSERT INTO products (name, photo_url, category_id, description) VALUES (?, ?, ?, ?)',
-      [name, photo_url, category_id, description]
+      `INSERT INTO products (name, photo_url, category_id, subcategory_id, description, is_active)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [name, photo_url, category_id, subcategory_id || null, description, is_active ?? 1]
     );
     const productId = result.insertId;
 
     if (variantsRaw) {
       const variants = JSON.parse(variantsRaw) as Array<{
-        label: string; pcs: string; price: number; cost_price?: number; stock?: number;
+        variant_id: number; price: number; cost_price?: number; stock?: number;
       }>;
+      // product_variants has a unique (product_id, variant_id) key, so a
+      // duplicate size in the payload would abort the whole transaction.
+      const seen = new Set<number>();
       for (const v of variants) {
+        if (v.variant_id == null || seen.has(v.variant_id)) continue;
+        seen.add(v.variant_id);
         await conn.query(
-          'INSERT INTO product_variants (product_id, label, pcs, price, cost_price, stock) VALUES (?, ?, ?, ?, ?, ?)',
-          [productId, v.label, v.pcs, v.price, v.cost_price ?? 0, v.stock ?? 0]
+          `INSERT INTO product_variants (product_id, variant_id, price, cost_price, stock)
+           VALUES (?, ?, ?, ?, ?)`,
+          [productId, v.variant_id, v.price, v.cost_price ?? 0, v.stock ?? 0]
+        );
+      }
+    }
+    if (addonIdsRaw) {
+      for (const addonId of JSON.parse(addonIdsRaw) as number[]) {
+        await conn.query(
+          'INSERT INTO product_addons (product_id, addon_id) VALUES (?, ?)',
+          [productId, addonId]
         );
       }
     }
@@ -179,26 +236,75 @@ router.post('/', authMiddleware, upload.single('photo'), async (req: Request, re
  *       - bearerAuth: []
  */
 router.put('/:id', authMiddleware, upload.single('photo'), async (req: Request, res: Response) => {
-  const { name, category_id, description, is_active } = req.body as Record<string, string>;
+  const { name, category_id, subcategory_id, description, is_active } = req.body as Record<string, string>;
   const variantsRaw = req.body.variants as string | undefined;
-  const photo_url = req.file ? `/uploads/${req.file.filename}` : req.body.photo_url || null;
+  const addonIdsRaw = req.body.addon_ids as string | undefined;
+  // Only touch the photo when one was supplied, so editing text fields
+  // does not silently erase the product image.
+  const hasPhoto = !!req.file || 'photo_url' in req.body;
+  const newPhoto = req.file
+    ? `/uploads/${req.file.filename}`
+    : ((req.body.photo_url as string | undefined) || null);
 
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
     await conn.query(
-      'UPDATE products SET name=?, photo_url=?, category_id=?, description=?, is_active=?, updated_at=NOW() WHERE id=?',
-      [name, photo_url, category_id, description, is_active ?? 1, req.params.id]
+      `UPDATE products SET name=?, category_id=?, subcategory_id=?, description=?,
+       photo_url=IF(?, ?, photo_url),
+       is_active=COALESCE(?, is_active), updated_at=NOW() WHERE id=?`,
+      [name, category_id, subcategory_id || null, description,
+       hasPhoto ? 1 : 0, newPhoto, is_active ?? null, req.params.id]
     );
+
     if (variantsRaw) {
       const variants = JSON.parse(variantsRaw) as Array<{
-        id?: number; label: string; pcs: string; price: number; cost_price?: number; stock?: number;
+        variant_id: number; price: number; cost_price?: number; stock?: number;
       }>;
-      await conn.query('DELETE FROM product_variants WHERE product_id = ?', [req.params.id]);
-      for (const v of variants) {
+      // Reconcile rather than delete-and-reinsert: order history and
+      // inventory logs reference these rows by id.
+      const [existing] = await conn.query<any[]>(
+        'SELECT id, variant_id FROM product_variants WHERE product_id = ?',
+        [req.params.id]
+      );
+      // De-duplicate: the unique (product_id, variant_id) key would reject
+      // a repeated size and roll the whole update back.
+      const seen = new Set<number>();
+      const wanted = variants.filter((v) => {
+        if (v.variant_id == null || seen.has(v.variant_id)) return false;
+        seen.add(v.variant_id);
+        return true;
+      });
+      const keepIds = new Set(wanted.map((v) => v.variant_id));
+
+      for (const row of existing) {
+        if (!keepIds.has(row.variant_id)) {
+          await conn.query('DELETE FROM product_variants WHERE id = ?', [row.id]);
+        }
+      }
+      for (const v of wanted) {
+        const match = existing.find((e) => e.variant_id === v.variant_id);
+        if (match) {
+          await conn.query(
+            'UPDATE product_variants SET price=?, cost_price=?, stock=? WHERE id=?',
+            [v.price, v.cost_price ?? 0, v.stock ?? 0, match.id]
+          );
+        } else {
+          await conn.query(
+            `INSERT INTO product_variants (product_id, variant_id, price, cost_price, stock)
+             VALUES (?, ?, ?, ?, ?)`,
+            [req.params.id, v.variant_id, v.price, v.cost_price ?? 0, v.stock ?? 0]
+          );
+        }
+      }
+    }
+
+    if (addonIdsRaw !== undefined) {
+      await conn.query('DELETE FROM product_addons WHERE product_id = ?', [req.params.id]);
+      for (const addonId of JSON.parse(addonIdsRaw) as number[]) {
         await conn.query(
-          'INSERT INTO product_variants (product_id, label, pcs, price, cost_price, stock) VALUES (?, ?, ?, ?, ?, ?)',
-          [req.params.id, v.label, v.pcs, v.price, v.cost_price ?? 0, v.stock ?? 0]
+          'INSERT INTO product_addons (product_id, addon_id) VALUES (?, ?)',
+          [req.params.id, addonId]
         );
       }
     }
@@ -243,6 +349,8 @@ router.patch('/:id/inventory', authMiddleware, async (req: Request, res: Respons
   try {
     await conn.beginTransaction();
     for (const u of updates) {
+      // `variant_id` here is the product_variants row id (the link),
+      // which is what inventory_logs and orders reference.
       await conn.query('UPDATE product_variants SET stock=? WHERE id=? AND product_id=?', [
         u.stock, u.variant_id, req.params.id,
       ]);

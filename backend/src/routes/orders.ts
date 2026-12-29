@@ -110,18 +110,74 @@ router.post('/', async (req: Request, res: Response) => {
     }>;
   };
 
+  // This endpoint is public (customer checkout), so the payload must be
+  // validated before it reaches the database. Without this, a bad or hostile
+  // client could post a negative quantity (which would *increase* stock) or a
+  // negative price and corrupt both totals and inventory.
+  if (!Array.isArray(items) || items.length === 0) {
+    res.status(400).json({ error: 'items must be a non-empty array' });
+    return;
+  }
+  if (!customer_name || !delivery_method || !payment_method) {
+    res.status(400).json({ error: 'customer_name, delivery_method and payment_method are required' });
+    return;
+  }
+  for (const item of items) {
+    if (!Number.isInteger(item?.quantity) || item.quantity <= 0) {
+      res.status(400).json({ error: 'Setiap item harus punya quantity berupa bilangan bulat positif.' });
+      return;
+    }
+    if (!Number.isFinite(item?.unit_price) || item.unit_price < 0) {
+      res.status(400).json({ error: 'Harga item tidak valid.' });
+      return;
+    }
+  }
+
   const order_number = `ORD-${Date.now()}`;
   let total_price = 0;
   let profit = 0;
-  for (const item of items) {
-    const subtotal = item.unit_price * item.quantity;
-    total_price += subtotal;
-    profit += ((item.unit_price - (item.unit_cost ?? 0)) * item.quantity);
-  }
 
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
+
+    // Resolve the real cost price of every line from the catalog, and re-check
+    // stock inside the transaction so two concurrent orders cannot both sell
+    // the last portion.
+    //
+    // Cost is read from the database rather than trusted from the client: the
+    // storefront only knows the selling price, so taking unit_cost from the
+    // payload recorded profit == revenue and inflated every profit report.
+    const costByVariant = new Map<number, number>();
+    for (const item of items) {
+      if (!item.product_variant_id) continue;
+      const [rows] = await conn.query<any[]>(
+        'SELECT stock, cost_price FROM product_variants WHERE id = ? FOR UPDATE',
+        [item.product_variant_id]
+      );
+      if (!rows[0]) {
+        await conn.rollback();
+        res.status(400).json({ error: `Varian produk ${item.product_variant_id} tidak ditemukan.` });
+        return;
+      }
+      if (Number(rows[0].stock) < item.quantity) {
+        await conn.rollback();
+        res.status(409).json({
+          error: `Stok tidak cukup untuk ${item.product_name ?? 'item'} (${item.variant_label ?? ''}). Tersedia ${rows[0].stock}.`,
+        });
+        return;
+      }
+      costByVariant.set(Number(item.product_variant_id), Number(rows[0].cost_price));
+    }
+
+    for (const item of items) {
+      const unitCost = item.product_variant_id
+        ? (costByVariant.get(Number(item.product_variant_id)) ?? 0)
+        : Number(item.unit_cost ?? 0);
+      total_price += item.unit_price * item.quantity;
+      profit += (item.unit_price - unitCost) * item.quantity;
+    }
+
     const [result] = await conn.query<any>(
       `INSERT INTO orders
         (order_number, customer_name, customer_phone, customer_address,
@@ -134,13 +190,16 @@ router.post('/', async (req: Request, res: Response) => {
 
     for (const item of items) {
       const subtotal = item.unit_price * item.quantity;
+      const unitCost = item.product_variant_id
+        ? (costByVariant.get(Number(item.product_variant_id)) ?? 0)
+        : Number(item.unit_cost ?? 0);
       await conn.query(
         `INSERT INTO order_items
           (order_id, product_variant_id, product_name, variant_label,
            quantity, unit_price, unit_cost, subtotal)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [orderId, item.product_variant_id ?? null, item.product_name,
-         item.variant_label, item.quantity, item.unit_price, item.unit_cost ?? 0, subtotal]
+         item.variant_label, item.quantity, item.unit_price, unitCost, subtotal]
       );
       if (item.product_variant_id) {
         await conn.query(

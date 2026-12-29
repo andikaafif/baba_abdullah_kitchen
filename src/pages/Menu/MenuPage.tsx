@@ -53,9 +53,19 @@ function mapProductToMenuItem(p: PublicProduct): MenuItem {
   return {
     id: String(p.id),
     name: p.name,
-    category: (p.category_name as MenuItem['category']) || 'Kukus',
+    category: p.category_name,
+    subcategory: p.subcategory_name,
     description: p.description || '',
-    variants: p.variants.map((v) => ({ id: v.id, label: v.label, pcs: v.pcs, price: Number(v.price), stock: v.stock ?? 0 })),
+    variants: p.variants.map((v) => ({
+      id: v.id,
+      variantId: v.variant_id,
+      label: v.label,
+      pcs: String(v.pcs ?? ''),
+      price: Number(v.price),
+      costPrice: Number(v.cost_price ?? 0),
+      stock: v.stock ?? 0,
+    })),
+    addons: p.addons,
     image: resolveImage(p.photo_url),
   };
 }
@@ -65,9 +75,13 @@ const MenuPage: React.FC = () => {
   const setCartSheetOpen = useUIStore((s) => s.setCartSheetOpen);
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState<string>('All');
+  const [activeSubcategory, setActiveSubcategory] = useState<string>('All');
   const [loading, setLoading] = useState(true);
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [categories, setCategories] = useState<string[]>(['All']);
+  /** subcategories keyed by their parent category name. */
+  const [subcategoriesByCategory, setSubcategoriesByCategory] =
+    useState<Record<string, string[]>>({});
   const [storeClosed, setStoreClosed] = useState<{ enabled: boolean; message: string; reopen_at: string | null } | null>(null);
 
   useEffect(() => {
@@ -99,12 +113,20 @@ const MenuPage: React.FC = () => {
         }),
       }));
       setMenuItems(applyPromotions(itemsWithOos, promosRes.data));
-      const catNames = categoriesRes.data.map((c) => c.name);
-      const isLainCategory = (n: string) => n === 'Lain - Lain' || n === 'Lain Lain';
-      const sorted = catNames.filter((n) => !isLainCategory(n));
-      const lain = catNames.find(isLainCategory);
-      if (lain) sorted.push(lain);
-      setCategories(['All', ...sorted]);
+
+      // Categories come from the API in demo order, so new ones appear
+      // without a code change. Subcategories are grouped under their parent.
+      const cats = categoriesRes.data;
+      setCategories(['All', ...cats.map((c) => c.name)]);
+
+      const subs: Record<string, string[]> = {};
+      for (const c of cats) {
+        const names = (c.subcategories ?? [])
+          .filter((s) => s.is_active !== 0)
+          .map((s) => s.name);
+        if (names.length > 0) subs[c.name] = names;
+      }
+      setSubcategoriesByCategory(subs);
     }).catch(() => {})
       .finally(() => setLoading(false));
   }, []);
@@ -112,12 +134,19 @@ const MenuPage: React.FC = () => {
   const filtered = menuItems.filter((item) => {
     const matchesSearch = item.name.toLowerCase().includes(search.toLowerCase());
     const matchesCategory = activeCategory === 'All' || item.category === activeCategory;
-    return matchesSearch && matchesCategory;
-  }).sort((a, b) => {
-    const aIsLain = (a.category === 'Lain - Lain' || a.category === 'Lain Lain') ? 1 : 0;
-    const bIsLain = (b.category === 'Lain - Lain' || b.category === 'Lain Lain') ? 1 : 0;
-    return aIsLain - bIsLain;
+    const matchesSub =
+      activeSubcategory === 'All' || (item.subcategory ?? '') === activeSubcategory;
+    return matchesSearch && matchesCategory && matchesSub;
   });
+
+  // Only offer the subcategory row when the active category actually has any.
+  const availableSubcategories =
+    activeCategory === 'All' ? [] : subcategoriesByCategory[activeCategory] ?? [];
+
+  const selectCategory = (cat: string) => {
+    setActiveCategory(cat);
+    setActiveSubcategory('All');
+  };
 
   return (
     <Box sx={{ pb: 10 }}>
@@ -201,12 +230,12 @@ const MenuPage: React.FC = () => {
         />
 
         {/* Category Chips */}
-        <Box sx={{ display: 'flex', gap: 1, mb: 4, flexWrap: 'wrap' }}>
+        <Box sx={{ display: 'flex', gap: 1, mb: availableSubcategories.length ? 1.5 : 4, flexWrap: 'wrap' }}>
           {categories.map((cat) => (
             <Chip
               key={cat}
               label={cat}
-              onClick={() => setActiveCategory(cat)}
+              onClick={() => selectCategory(cat)}
               color={activeCategory === cat ? 'primary' : 'default'}
               variant={activeCategory === cat ? 'filled' : 'outlined'}
               aria-label={`Filter kategori ${cat}`}
@@ -220,6 +249,24 @@ const MenuPage: React.FC = () => {
             />
           ))}
         </Box>
+
+        {/* Subcategory Chips — only shown when the active category has any */}
+        {availableSubcategories.length > 0 && (
+          <Box sx={{ display: 'flex', gap: 1, mb: 4, flexWrap: 'wrap', pl: 0.5 }}>
+            {['All', ...availableSubcategories].map((sub) => (
+              <Chip
+                key={sub}
+                label={sub}
+                size="small"
+                onClick={() => setActiveSubcategory(sub)}
+                color={activeSubcategory === sub ? 'secondary' : 'default'}
+                variant={activeSubcategory === sub ? 'filled' : 'outlined'}
+                aria-label={`Filter subkategori ${sub}`}
+                sx={{ fontWeight: 600 }}
+              />
+            ))}
+          </Box>
+        )}
 
         {/* Menu Grid */}
         {loading ? (

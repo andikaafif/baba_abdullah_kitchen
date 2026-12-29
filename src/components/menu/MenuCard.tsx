@@ -29,27 +29,35 @@ interface MenuCardProps {
   storeClosed?: boolean;
 }
 
-const categoryColors: Record<string, string> = {
-  Kukus: '#4CAF50',
-  Mentai: '#FF9800',
-  Cheese: '#F6C453',
-  Frozen: '#2196F3',
-};
+/** Stable per-category colour, so a newly added category still gets its own. */
+const CHIP_PALETTE = [
+  '#4CAF50', '#FF9800', '#2196F3', '#9C27B0',
+  '#8B4513', '#009688', '#E91E63', '#3F51B5',
+];
+
+function categoryColor(name: string): string {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  return CHIP_PALETTE[h % CHIP_PALETTE.length];
+}
 
 const MenuCard: React.FC<MenuCardProps> = ({ item, storeClosed }) => {
   const addItem = useCartStore((s) => s.addItem);
-  const [selectedVariant, setSelectedVariant] = useState<MenuVariant>(
+  const [selectedVariant, setSelectedVariant] = useState<MenuVariant | undefined>(
     item.variants.find((v) => (v.stock ?? 0) > 0) ?? item.variants[0]
   );
   const [quantity, setQuantity] = useState(1);
   const [snackbarOpen, setSnackbarOpen] = useState(false);
 
-  const isOutOfStock = (selectedVariant.stock ?? 0) <= 0;
+  // A product saved without any variant would otherwise crash on render.
+  const hasVariants = item.variants.length > 0 && !!selectedVariant;
+  const isOutOfStock = !hasVariants || (selectedVariant!.stock ?? 0) <= 0;
   const isDisabled = isOutOfStock || !!storeClosed;
   const hasAnyPromo = item.variants.some((v) => !!v.promoName);
 
   const handleAddToCart = () => {
-    addItem(item, selectedVariant, quantity);
+    if (!hasVariants) return;
+    addItem(item, selectedVariant!, quantity);
     setSnackbarOpen(true);
     setQuantity(1);
   };
@@ -78,34 +86,56 @@ const MenuCard: React.FC<MenuCardProps> = ({ item, storeClosed }) => {
             sx={{ objectFit: 'cover', transition: 'transform 0.5s cubic-bezier(.4,0,.2,1)' }}
             loading="lazy"
           />
-          <Chip
-            label={item.category}
-            size="small"
+          {/* Category and subcategory sit side by side on the left; the promo
+              chip is pushed to the right. Laying them out in one flex row (rather
+              than positioning each chip) means they cannot overlap each other. */}
+          <Box
             sx={{
               position: 'absolute',
-              top: 8,
-              left: 8,
-              bgcolor: categoryColors[item.category] || '#8B4513',
-              color: '#fff',
-              fontWeight: 700,
-              fontSize: '0.7rem',
+              top: 0,
+              left: 0,
+              right: 0,
+              display: 'flex',
+              alignItems: 'flex-start',
+              justifyContent: 'space-between',
+              gap: 1,
+              p: 1,
             }}
-          />
-          {hasAnyPromo && (
-            <Chip
-              icon={<LocalOfferIcon />}
-              label="Promo"
-              size="small"
-              color="error"
-              sx={{
-                position: 'absolute',
-                top: 8,
-                right: 8,
-                fontWeight: 700,
-                fontSize: '0.7rem',
-              }}
-            />
-          )}
+          >
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', minWidth: 0 }}>
+              <Chip
+                label={item.category}
+                size="small"
+                sx={{
+                  bgcolor: categoryColor(item.category),
+                  color: '#fff',
+                  fontWeight: 700,
+                  fontSize: '0.7rem',
+                }}
+              />
+              {item.subcategory && (
+                <Chip
+                  label={item.subcategory}
+                  size="small"
+                  sx={{
+                    bgcolor: 'rgba(255,255,255,0.92)',
+                    color: categoryColor(item.category),
+                    fontWeight: 700,
+                    fontSize: '0.7rem',
+                  }}
+                />
+              )}
+            </Box>
+            {hasAnyPromo && (
+              <Chip
+                icon={<LocalOfferIcon />}
+                label="Promo"
+                size="small"
+                color="error"
+                sx={{ fontWeight: 700, fontSize: '0.7rem', flexShrink: 0 }}
+              />
+            )}
+          </Box>
         </Box>
 
         <CardContent sx={{ flex: 1 }}>
@@ -118,11 +148,16 @@ const MenuCard: React.FC<MenuCardProps> = ({ item, storeClosed }) => {
         </CardContent>
 
         <CardActions sx={{ px: 2, pb: 2, flexDirection: 'column', gap: 1 }}>
-          <FormControl fullWidth size="small" sx={{ mb: 0.5 }}>
+          {!hasVariants && (
+            <Alert severity="warning" sx={{ width: '100%', py: 0 }}>
+              Produk ini belum punya varian.
+            </Alert>
+          )}
+          <FormControl fullWidth size="small" sx={{ mb: 0.5 }} disabled={!hasVariants}>
             <InputLabel id={`variant-label-${item.id}`}>Pilih Varian</InputLabel>
             <Select
               labelId={`variant-label-${item.id}`}
-              value={selectedVariant.label}
+              value={selectedVariant?.label ?? ''}
               label="Pilih Varian"
               onChange={(e) => {
                 const v = item.variants.find((variant) => variant.label === e.target.value);
@@ -144,9 +179,9 @@ const MenuCard: React.FC<MenuCardProps> = ({ item, storeClosed }) => {
 
           <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, flexWrap: 'wrap', width: '100%', mb: 0.5 }}>
             <Typography variant="h6" color="primary" fontWeight={700}>
-              {formatRupiah(selectedVariant.price)}
+              {selectedVariant ? formatRupiah(selectedVariant.price) : '—'}
             </Typography>
-            {selectedVariant.originalPrice && selectedVariant.originalPrice !== selectedVariant.price && (
+            {selectedVariant?.originalPrice != null && selectedVariant.originalPrice !== selectedVariant.price && (
               <Typography
                 variant="body2"
                 color="text.secondary"
@@ -197,7 +232,7 @@ const MenuCard: React.FC<MenuCardProps> = ({ item, storeClosed }) => {
             {storeClosed ? 'Toko Tutup' : isOutOfStock ? 'Stok Habis' : 'Tambah ke Keranjang'}
           </Button>
 
-          {isOutOfStock && (selectedVariant.oosMessage || selectedVariant.restockAt) && (
+          {isOutOfStock && selectedVariant && (selectedVariant.oosMessage || selectedVariant.restockAt) && (
             <Box sx={{ width: '100%', mt: 0.5, textAlign: 'center' }}>
               {selectedVariant.oosMessage && (
                 <Typography variant="caption" color="error" display="block">
