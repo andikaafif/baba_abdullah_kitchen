@@ -9,7 +9,10 @@ export interface MenuVariant {
   costPrice?: number;
   originalPrice?: number;
   promoName?: string;
+  /** Stock on hand, counted in pieces. */
   stock?: number;
+  /** Pieces one sold unit consumes (1 = per-serving item). */
+  stockPerSale?: number;
   oosMessage?: string;
   restockAt?: string;
 }

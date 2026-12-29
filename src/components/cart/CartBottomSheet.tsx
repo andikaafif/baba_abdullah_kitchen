@@ -16,7 +16,7 @@ import ShoppingCartOutlinedIcon from '@mui/icons-material/ShoppingCartOutlined';
 import { useNavigate } from 'react-router-dom';
 import { useCartStore } from '../../store/cartStore';
 import { useUIStore } from '../../store/uiStore';
-import { formatRupiah } from '../../utils/format';
+import { formatRupiah, variantUnitsLeft } from '../../utils/format';
 
 const CartBottomSheet: React.FC = () => {
   const navigate = useNavigate();
@@ -149,6 +149,7 @@ const CartBottomSheet: React.FC = () => {
                     <IconButton
                       size="small"
                       onClick={() => updateQty(item.id, item.quantity + 1)}
+                      disabled={item.quantity >= variantUnitsLeft(item.variant)}
                       aria-label="Tambah jumlah"
                     >
                       <AddIcon fontSize="small" />

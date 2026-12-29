@@ -202,7 +202,7 @@ const ProductListPage: React.FC = () => {
                       <Typography variant="body2">{p.variants?.length ?? 0} varian</Typography>
                     </Tooltip>
                     <Typography variant="caption" color="text.secondary">
-                      Stok: {p.variants?.reduce((s, v) => s + (v.stock ?? 0), 0) ?? 0}
+                      Stok: {p.variants?.reduce((s, v) => s + (v.stock ?? 0), 0) ?? 0} pcs
                     </Typography>
                   </TableCell>
                   <TableCell>

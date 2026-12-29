@@ -31,7 +31,7 @@ async function attachVariants(products: any[]) {
 
   const [rows] = await pool.query<any[]>(
     `SELECT pv.id, pv.product_id, pv.variant_id, pv.price, pv.cost_price, pv.stock,
-            v.name AS label, v.pcs, v.sort_order
+            pv.stock_per_sale, v.name AS label, v.pcs, v.sort_order
      FROM product_variants pv
      JOIN variants v ON v.id = pv.variant_id
      WHERE pv.product_id IN (${ids.map(() => '?').join(',')})
@@ -194,6 +194,7 @@ router.post('/', authMiddleware, upload.single('photo'), async (req: Request, re
     if (variantsRaw) {
       const variants = JSON.parse(variantsRaw) as Array<{
         variant_id: number; price: number; cost_price?: number; stock?: number;
+        stock_per_sale?: number;
       }>;
       // product_variants has a unique (product_id, variant_id) key, so a
       // duplicate size in the payload would abort the whole transaction.
@@ -202,9 +203,9 @@ router.post('/', authMiddleware, upload.single('photo'), async (req: Request, re
         if (v.variant_id == null || seen.has(v.variant_id)) continue;
         seen.add(v.variant_id);
         await conn.query(
-          `INSERT INTO product_variants (product_id, variant_id, price, cost_price, stock)
-           VALUES (?, ?, ?, ?, ?)`,
-          [productId, v.variant_id, v.price, v.cost_price ?? 0, v.stock ?? 0]
+          `INSERT INTO product_variants (product_id, variant_id, price, cost_price, stock, stock_per_sale)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [productId, v.variant_id, v.price, v.cost_price ?? 0, v.stock ?? 0, Math.max(1, Number(v.stock_per_sale) || 1)]
         );
       }
     }
@@ -260,6 +261,7 @@ router.put('/:id', authMiddleware, upload.single('photo'), async (req: Request, 
     if (variantsRaw) {
       const variants = JSON.parse(variantsRaw) as Array<{
         variant_id: number; price: number; cost_price?: number; stock?: number;
+        stock_per_sale?: number;
       }>;
       // Reconcile rather than delete-and-reinsert: order history and
       // inventory logs reference these rows by id.
@@ -284,16 +286,17 @@ router.put('/:id', authMiddleware, upload.single('photo'), async (req: Request, 
       }
       for (const v of wanted) {
         const match = existing.find((e) => e.variant_id === v.variant_id);
+        const perSale = Math.max(1, Number(v.stock_per_sale) || 1);
         if (match) {
           await conn.query(
-            'UPDATE product_variants SET price=?, cost_price=?, stock=? WHERE id=?',
-            [v.price, v.cost_price ?? 0, v.stock ?? 0, match.id]
+            'UPDATE product_variants SET price=?, cost_price=?, stock=?, stock_per_sale=? WHERE id=?',
+            [v.price, v.cost_price ?? 0, v.stock ?? 0, perSale, match.id]
           );
         } else {
           await conn.query(
-            `INSERT INTO product_variants (product_id, variant_id, price, cost_price, stock)
-             VALUES (?, ?, ?, ?, ?)`,
-            [req.params.id, v.variant_id, v.price, v.cost_price ?? 0, v.stock ?? 0]
+            `INSERT INTO product_variants (product_id, variant_id, price, cost_price, stock, stock_per_sale)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+            [req.params.id, v.variant_id, v.price, v.cost_price ?? 0, v.stock ?? 0, perSale]
           );
         }
       }

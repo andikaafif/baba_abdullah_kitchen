@@ -25,7 +25,10 @@ export interface PublicProduct {
     pcs: string | number | null;
     price: number;
     cost_price?: number;
+    /** Stock on hand, counted in pieces. */
     stock: number;
+    /** Pieces one sold unit consumes (1 = per-serving item). */
+    stock_per_sale?: number;
   }>;
   addons?: Array<{
     id: number;

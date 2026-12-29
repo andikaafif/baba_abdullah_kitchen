@@ -9,7 +9,7 @@ import {
 import { Add, Delete, ArrowBack, CloudUpload } from '@mui/icons-material';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { packageApi, productApi, type ProductVariant } from '../../../services/productApi';
-import { formatRupiah } from '../../../utils/format';
+import { formatRupiah, variantUnitsLeft } from '../../../utils/format';
 
 /** One chosen component of the bundle: a real product variant + quantity. */
 interface ItemRow {
@@ -25,7 +25,10 @@ interface VariantOption {
   id: number;
   label: string;
   price: number;
+  /** Stock on hand, counted in pieces. */
   stock: number;
+  /** Pieces one sold unit consumes (1 = per-serving item). */
+  stockPerSale: number;
   product_name: string;
   variant_name: string;
 }
@@ -61,6 +64,7 @@ const PackageFormPage: React.FC = () => {
           label: `${p.name} — ${v.label}`,
           price: Number(v.price),
           stock: v.stock ?? 0,
+          stockPerSale: Math.max(1, Number(v.stock_per_sale) || 1),
           product_name: p.name,
           variant_name: v.label,
         }))
@@ -125,10 +129,11 @@ const PackageFormPage: React.FC = () => {
     0
   );
 
-  /** Bundle stock is limited by whichever component runs out first. */
+  /** Bundle stock is limited by whichever component runs out first.
+   *  Each line consumes quantity * stockPerSale pieces of stock. */
   const buildable = chosen.length
     ? Math.min(...chosen.map(({ item, opt }) =>
-        Math.floor(opt.stock / Math.max(1, Number(item.quantity) || 1))
+        Math.floor(opt.stock / (Math.max(1, Number(item.quantity) || 1) * opt.stockPerSale))
       ))
     : 0;
 
@@ -316,7 +321,8 @@ const PackageFormPage: React.FC = () => {
                             <Typography variant="caption" color="text.secondary">
                               {formatRupiah(opt.price)} × {it.quantity || 0} ={' '}
                               {formatRupiah(opt.price * (Number(it.quantity) || 0))}
-                              {' · '}stok tersedia {opt.stock}
+                              {' · '}stok tersedia {opt.stock} pcs
+                              {opt.stockPerSale > 1 ? ` (≈ ${variantUnitsLeft({ stock: opt.stock, stockPerSale: opt.stockPerSale })} porsi)` : ''}
                             </Typography>
                           </Grid>
                         )}

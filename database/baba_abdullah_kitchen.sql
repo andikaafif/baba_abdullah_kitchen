@@ -110,7 +110,8 @@ CREATE TABLE `product_variants` (
   `variant_id` INT UNSIGNED     NOT NULL,
   `price`      DECIMAL(12,2)    NOT NULL DEFAULT 0.00,
   `cost_price` DECIMAL(12,2)    NOT NULL DEFAULT 0.00 COMMENT 'HPP / cost price for profit calculation',
-  `stock`      INT              NOT NULL DEFAULT 0,
+  `stock`      INT              NOT NULL DEFAULT 0 COMMENT 'stock on hand, counted in PIECES',
+  `stock_per_sale` INT UNSIGNED NOT NULL DEFAULT 1 COMMENT 'pieces consumed per 1 sold unit; 1 = per-serving item',
   `created_at` TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_product_variants_pair` (`product_id`, `variant_id`),
@@ -225,7 +226,8 @@ CREATE TABLE `order_items` (
   `product_variant_id`  INT UNSIGNED           DEFAULT NULL,
   `product_name`        VARCHAR(200)  NOT NULL,
   `variant_label`       VARCHAR(100)  NOT NULL,
-  `quantity`            INT UNSIGNED  NOT NULL DEFAULT 1,
+  `quantity`            INT UNSIGNED  NOT NULL DEFAULT 1 COMMENT 'units sold (packs/servings), what the customer picked',
+  `stock_qty`           INT UNSIGNED  NOT NULL DEFAULT 0 COMMENT 'stock pieces deducted = quantity * stock_per_sale',
   `unit_price`          DECIMAL(12,2) NOT NULL DEFAULT 0.00,
   `unit_cost`           DECIMAL(12,2) NOT NULL DEFAULT 0.00,
   `subtotal`            DECIMAL(14,2) NOT NULL DEFAULT 0.00,
@@ -396,7 +398,8 @@ SELECT
   s.`name`             AS `subcategory_name`,
   v.`name`             AS `variant_label`,
   v.`pcs`              AS `pcs`,
-  SUM(oi.`quantity`)   AS `total_sold`,
+  SUM(oi.`stock_qty`)  AS `total_sold`,
+  SUM(oi.`quantity`)   AS `total_units_sold`,
   SUM(oi.`subtotal`)   AS `total_revenue`
 FROM `order_items` oi
 JOIN `product_variants` pv ON pv.`id` = oi.`product_variant_id`
@@ -444,21 +447,24 @@ INSERT INTO `products` (`name`, `photo_url`, `category_id`, `subcategory_id`, `d
    'Es teh manis segar, teman makan yang pas.');
 
 -- Product x Variant links (price, cost_price, stock per product)
+-- `stock` is counted in PIECES. `stock_per_sale` is how many pieces one
+-- sold unit draws out — dimsum is sold by the piece (4/6/12), while nasi
+-- and drinks are per-serving (1).
 -- product_id -> variant_id (1=4 pcs, 2=6 pcs, 3=12 pcs, 4=Regular)
-INSERT INTO `product_variants` (`product_id`, `variant_id`, `price`, `cost_price`, `stock`) VALUES
+INSERT INTO `product_variants` (`product_id`, `variant_id`, `price`, `cost_price`, `stock`, `stock_per_sale`) VALUES
   -- Dimsum Original (id=1)
-  (1, 1, 28000, 15000, 40),
-  (1, 2, 38000, 20000, 35),
-  (1, 3, 70000, 38000, 15),
+  (1, 1, 28000, 15000, 40,  4),
+  (1, 2, 38000, 20000, 35,  6),
+  (1, 3, 70000, 38000, 15, 12),
   -- Dimsum Mentai (id=2)
-  (2, 1, 31000, 17000, 40),
-  (2, 2, 45000, 25000, 30),
-  (2, 3, 85000, 47000, 12),
-  -- Nasi Mandhi Ayam (id=3)
-  (3, 2, 38000, 19000, 25),
-  (3, 3, 72000, 36000, 10),
-  -- Es Teh Manis (id=4)
-  (4, 4,  8000,  2500, 100);
+  (2, 1, 31000, 17000, 40,  4),
+  (2, 2, 45000, 25000, 30,  6),
+  (2, 3, 85000, 47000, 12, 12),
+  -- Nasi Mandhi Ayam (id=3) — sold per serving, not per piece
+  (3, 2, 38000, 19000, 25,  1),
+  (3, 3, 72000, 36000, 10,  1),
+  -- Es Teh Manis (id=4) — per serving
+  (4, 4,  8000,  2500, 100, 1);
 
 -- Add-ons
 INSERT INTO `addons` (`name`, `price`, `cost_price`, `sort_order`) VALUES
@@ -638,6 +644,12 @@ VALUES
   (48, 5, 'Dimsum Mentai', '6 pcs', 1, 45000.00, 25000.00, 45000.00),
   (49, 3, 'Dimsum Original', '12 pcs', 2, 70000.00, 38000.00, 140000.00),
   (49, 8, 'Nasi Mandhi Ayam', '12 pcs', 1, 72000.00, 36000.00, 72000.00);
+
+-- How many pieces each line drew out of stock. Derived from the product
+-- variant's multiplier so the demo data matches what the checkout writes.
+UPDATE `order_items` oi
+JOIN `product_variants` pv ON pv.`id` = oi.`product_variant_id`
+SET oi.`stock_qty` = oi.`quantity` * pv.`stock_per_sale`;
 
 -- Promotions
 INSERT INTO `promotions` (`name`, `description`, `discount_type`, `discount_value`, `start_date`, `end_date`, `is_active`) VALUES

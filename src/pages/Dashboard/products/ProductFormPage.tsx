@@ -22,9 +22,13 @@ interface VariantRow {
   price: number | string;
   cost_price: number | string;
   stock: number | string;
+  /** Pieces one sold unit consumes (1 = per-serving, 4/6/12 = per piece). */
+  stock_per_sale: number | string;
 }
 
-const emptyVariant = (): VariantRow => ({ variant_id: null, price: '', cost_price: '', stock: '' });
+const emptyVariant = (): VariantRow => ({
+  variant_id: null, price: '', cost_price: '', stock: '', stock_per_sale: '',
+});
 
 const ProductFormPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -84,6 +88,7 @@ const ProductFormPage: React.FC = () => {
           price: v.price,
           cost_price: v.cost_price ?? 0,
           stock: v.stock ?? 0,
+          stock_per_sale: v.stock_per_sale ?? 1,
         }))
       );
       setAddonIds((product.addons ?? []).map((a) => a.id));
@@ -159,6 +164,7 @@ const ProductFormPage: React.FC = () => {
       price: Number(v.price),
       cost_price: Number(v.cost_price) || 0,
       stock: Number(v.stock) || 0,
+      stock_per_sale: Math.max(1, Number(v.stock_per_sale) || 1),
     }))));
 
     fd.append('addon_ids', JSON.stringify(addonIds));
@@ -327,13 +333,26 @@ const ProductFormPage: React.FC = () => {
                         </Grid>
                         <Grid size={{ xs: 12, sm: 6 }}>
                           <TextField
-                            label="Stok"
+                            label="Stok (pcs)"
                             type="number"
                             value={v.stock}
                             onChange={(e) => handleVariantChange(idx, 'stock', e.target.value)}
                             fullWidth
                             size="small"
                             inputProps={{ min: 0 }}
+                          />
+                        </Grid>
+                        <Grid size={{ xs: 12, sm: 6 }}>
+                          <TextField
+                            label="Pcs per Penjualan"
+                            type="number"
+                            value={v.stock_per_sale}
+                            onChange={(e) => handleVariantChange(idx, 'stock_per_sale', e.target.value)}
+                            fullWidth
+                            size="small"
+                            inputProps={{ min: 1 }}
+                            placeholder="1"
+                            helperText="Berapa pcs stok berkurang tiap 1 unit terjual. Dimsum 4 pcs = 4; nasi/minuman = 1."
                           />
                         </Grid>
                         <Grid size={{ xs: 12, sm: 6 }}>

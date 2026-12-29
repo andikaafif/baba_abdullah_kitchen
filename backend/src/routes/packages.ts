@@ -30,7 +30,7 @@ async function attachItems(packages: any[]) {
 
   const [rows] = await pool.query<any[]>(
     `SELECT pi.id, pi.package_id, pi.quantity,
-            pv.id AS product_variant_id, pv.price, pv.stock,
+            pv.id AS product_variant_id, pv.price, pv.stock, pv.stock_per_sale,
             p.id AS product_id, p.name AS product_name,
             v.name AS variant_name, c.name AS category_name
      FROM package_items pi
@@ -49,8 +49,10 @@ async function attachItems(packages: any[]) {
     ...p,
     items: map[p.id] ?? [],
     // How many packages the current component stock can actually make.
+    // Each component line consumes quantity * stock_per_sale pieces, so a
+    // bundle drawn from pieces (dimsum) runs out faster than its unit count.
     available: (map[p.id] ?? []).reduce(
-      (min, it) => Math.min(min, Math.floor(it.stock / it.quantity)),
+      (min, it) => Math.min(min, Math.floor(it.stock / (it.quantity * Math.max(1, Number(it.stock_per_sale) || 1)))),
       Number.POSITIVE_INFINITY
     ),
   })).map((p) => ({

@@ -148,11 +148,16 @@ router.post('/', async (req: Request, res: Response) => {
     // Cost is read from the database rather than trusted from the client: the
     // storefront only knows the selling price, so taking unit_cost from the
     // payload recorded profit == revenue and inflated every profit report.
-    const costByVariant = new Map<number, number>();
+    //
+    // Stock is counted in PIECES while the customer orders in units (packs or
+    // servings), so each row carries its own `stock_per_sale` multiplier: a
+    // "4 pcs" dimsum pack draws 4 pieces, a nasi portion draws 1. Deducting
+    // the raw quantity (as before) left pieces unsold in the ledger.
+    const lineMeta = new Map<number, { cost: number; stockQty: number }>();
     for (const item of items) {
       if (!item.product_variant_id) continue;
       const [rows] = await conn.query<any[]>(
-        'SELECT stock, cost_price FROM product_variants WHERE id = ? FOR UPDATE',
+        'SELECT stock, cost_price, stock_per_sale FROM product_variants WHERE id = ? FOR UPDATE',
         [item.product_variant_id]
       );
       if (!rows[0]) {
@@ -160,19 +165,24 @@ router.post('/', async (req: Request, res: Response) => {
         res.status(400).json({ error: `Varian produk ${item.product_variant_id} tidak ditemukan.` });
         return;
       }
-      if (Number(rows[0].stock) < item.quantity) {
+      const perSale = Math.max(1, Number(rows[0].stock_per_sale) || 1);
+      const stockQty = item.quantity * perSale;
+      if (Number(rows[0].stock) < stockQty) {
         await conn.rollback();
         res.status(409).json({
-          error: `Stok tidak cukup untuk ${item.product_name ?? 'item'} (${item.variant_label ?? ''}). Tersedia ${rows[0].stock}.`,
+          error: `Stok tidak cukup untuk ${item.product_name ?? 'item'} (${item.variant_label ?? ''}). Tersedia ${rows[0].stock}, dibutuhkan ${stockQty}.`,
         });
         return;
       }
-      costByVariant.set(Number(item.product_variant_id), Number(rows[0].cost_price));
+      lineMeta.set(Number(item.product_variant_id), {
+        cost: Number(rows[0].cost_price),
+        stockQty,
+      });
     }
 
     for (const item of items) {
       const unitCost = item.product_variant_id
-        ? (costByVariant.get(Number(item.product_variant_id)) ?? 0)
+        ? (lineMeta.get(Number(item.product_variant_id))?.cost ?? 0)
         : Number(item.unit_cost ?? 0);
       total_price += item.unit_price * item.quantity;
       profit += (item.unit_price - unitCost) * item.quantity;
@@ -191,24 +201,27 @@ router.post('/', async (req: Request, res: Response) => {
     for (const item of items) {
       const subtotal = item.unit_price * item.quantity;
       const unitCost = item.product_variant_id
-        ? (costByVariant.get(Number(item.product_variant_id)) ?? 0)
+        ? (lineMeta.get(Number(item.product_variant_id))?.cost ?? 0)
         : Number(item.unit_cost ?? 0);
+      const stockQty = item.product_variant_id
+        ? (lineMeta.get(Number(item.product_variant_id))?.stockQty ?? item.quantity)
+        : 0;
       await conn.query(
         `INSERT INTO order_items
           (order_id, product_variant_id, product_name, variant_label,
-           quantity, unit_price, unit_cost, subtotal)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+           quantity, stock_qty, unit_price, unit_cost, subtotal)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [orderId, item.product_variant_id ?? null, item.product_name,
-         item.variant_label, item.quantity, item.unit_price, unitCost, subtotal]
+         item.variant_label, item.quantity, stockQty, item.unit_price, unitCost, subtotal]
       );
       if (item.product_variant_id) {
         await conn.query(
           'UPDATE product_variants SET stock = stock - ? WHERE id = ?',
-          [item.quantity, item.product_variant_id]
+          [stockQty, item.product_variant_id]
         );
         await conn.query(
           'INSERT INTO inventory_logs (product_variant_id, change_qty, reason) VALUES (?, ?, ?)',
-          [item.product_variant_id, -item.quantity, `Order ${order_number}`]
+          [item.product_variant_id, -stockQty, `Order ${order_number}`]
         );
       }
     }

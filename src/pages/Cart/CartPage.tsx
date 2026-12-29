@@ -16,7 +16,7 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import ShoppingCartOutlinedIcon from '@mui/icons-material/ShoppingCartOutlined';
 import { useNavigate } from 'react-router-dom';
 import { useCartStore } from '../../store/cartStore';
-import { formatRupiah } from '../../utils/format';
+import { formatRupiah, variantUnitsLeft } from '../../utils/format';
 
 const CartPage: React.FC = () => {
   const navigate = useNavigate();
@@ -102,6 +102,7 @@ const CartPage: React.FC = () => {
                   <IconButton
                     size="small"
                     onClick={() => updateQty(item.id, item.quantity + 1)}
+                    disabled={item.quantity >= variantUnitsLeft(item.variant)}
                     aria-label="Tambah jumlah"
                   >
                     <AddIcon fontSize="small" />

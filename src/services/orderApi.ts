@@ -4,7 +4,10 @@ export interface OrderItem {
   id: number;
   product_name: string;
   variant_label: string;
+  /** Units (packs/servings) ordered. */
   quantity: number;
+  /** Stock pieces deducted for this line. */
+  stock_qty?: number;
   unit_price: number;
   subtotal: number;
 }

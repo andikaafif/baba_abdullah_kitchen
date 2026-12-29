@@ -222,7 +222,14 @@ const OrdersPage: React.FC = () => {
                         <TableRow key={item.id}>
                           <TableCell>{item.product_name}</TableCell>
                           <TableCell>{item.variant_label}</TableCell>
-                          <TableCell align="right">{item.quantity}</TableCell>
+                          <TableCell align="right">
+                          {item.quantity}
+                          {item.stock_qty != null && item.stock_qty !== item.quantity && (
+                            <Typography variant="caption" color="text.secondary" display="block">
+                              {item.stock_qty} pcs
+                            </Typography>
+                          )}
+                        </TableCell>
                           <TableCell align="right">{formatRp(item.subtotal)}</TableCell>
                         </TableRow>
                       ))}

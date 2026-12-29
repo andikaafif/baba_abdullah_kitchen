@@ -76,7 +76,8 @@ router.get('/sales', authMiddleware, async (req: Request, res: Response) => {
     LEFT JOIN (
       SELECT
         ${groupBy} AS grp,
-        SUM(oi.quantity) AS total_items_sold
+        SUM(oi.quantity)  AS total_units_sold,
+        SUM(oi.stock_qty) AS total_items_sold
       FROM orders o
       JOIN order_items oi ON oi.order_id = o.id
       WHERE o.status NOT IN ('cancelled')
@@ -86,7 +87,7 @@ router.get('/sales', authMiddleware, async (req: Request, res: Response) => {
     ORDER BY sub.period_label ASC
   `;
   const [rows] = await pool.query<any[]>(sql, [...params, ...params]);
-  res.json(rows.map((r) => ({ ...r, order_count: Number(r.order_count), total_revenue: Number(r.total_revenue), total_items_sold: Number(r.total_items_sold) })));
+  res.json(rows.map((r) => ({ ...r, order_count: Number(r.order_count), total_revenue: Number(r.total_revenue), total_items_sold: Number(r.total_items_sold), total_units_sold: Number(r.total_units_sold) })));
 });
 
 /**
@@ -167,7 +168,8 @@ router.get('/top-variants', authMiddleware, async (req: Request, res: Response) 
       c.name AS category_name,
       v.name AS variant_label,
       v.pcs,
-      SUM(oi.quantity) AS total_sold,
+      SUM(oi.stock_qty) AS total_sold,
+      SUM(oi.quantity)  AS total_units_sold,
       SUM(oi.subtotal) AS total_revenue
     FROM order_items oi
     JOIN product_variants pv ON pv.id = oi.product_variant_id
@@ -184,7 +186,7 @@ router.get('/top-variants', authMiddleware, async (req: Request, res: Response) 
   `;
   extra.push(Number(limit));
   const [rows] = await pool.query<any[]>(sql, extra);
-  res.json(rows.map((r) => ({ ...r, total_sold: Number(r.total_sold), total_revenue: Number(r.total_revenue) })));
+  res.json(rows.map((r) => ({ ...r, total_sold: Number(r.total_sold), total_units_sold: Number(r.total_units_sold), total_revenue: Number(r.total_revenue) })));
 });
 
 /**

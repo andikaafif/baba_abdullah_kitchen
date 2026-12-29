@@ -10,6 +10,7 @@ import { ArrowBack, Save, Search, AddBox, Close, LocalShipping, RemoveShoppingCa
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { settingsApi, type OutOfStockSetting } from '../../../services/settingsApi';
 import { productApi } from '../../../services/productApi';
+import { variantUnitsLeft } from '../../../utils/format';
 
 const InventoryPage: React.FC = () => {
   const navigate = useNavigate();
@@ -313,7 +314,7 @@ const InventoryPage: React.FC = () => {
             <TableRow sx={{ bgcolor: '#FFF3E0' }}>
               <TableCell sx={{ fontWeight: 700 }}>Produk</TableCell>
               <TableCell sx={{ fontWeight: 700 }}>Varian</TableCell>
-              <TableCell sx={{ fontWeight: 700 }} align="center">Stok Saat Ini</TableCell>
+              <TableCell sx={{ fontWeight: 700 }} align="center">Stok Saat Ini (pcs)</TableCell>
               <TableCell sx={{ fontWeight: 700 }}>Stok Baru</TableCell>
               <TableCell sx={{ fontWeight: 700 }}>Alasan</TableCell>
               <TableCell sx={{ fontWeight: 700 }} align="center">Simpan</TableCell>
@@ -361,6 +362,11 @@ const InventoryPage: React.FC = () => {
                             size="small"
                             color={(v.stock ?? 0) < 10 ? 'error' : (v.stock ?? 0) < 20 ? 'warning' : 'success'}
                           />
+                          {Math.max(1, v.stock_per_sale ?? 1) > 1 && (
+                            <Typography variant="caption" color="text.secondary" display="block">
+                              ≈ {variantUnitsLeft(v)} porsi · {v.stock_per_sale} pcs/porsi
+                            </Typography>
+                          )}
                         </TableCell>
                         <TableCell>
                           <TextField

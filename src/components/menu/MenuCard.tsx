@@ -44,20 +44,26 @@ function categoryColor(name: string): string {
 const MenuCard: React.FC<MenuCardProps> = ({ item, storeClosed }) => {
   const addItem = useCartStore((s) => s.addItem);
   const [selectedVariant, setSelectedVariant] = useState<MenuVariant | undefined>(
-    item.variants.find((v) => (v.stock ?? 0) > 0) ?? item.variants[0]
+    item.variants.find((v) => Math.floor((v.stock ?? 0) / Math.max(1, v.stockPerSale ?? 1)) > 0)
+      ?? item.variants[0]
   );
   const [quantity, setQuantity] = useState(1);
   const [snackbarOpen, setSnackbarOpen] = useState(false);
 
+  // Stock is counted in pieces, but the customer orders in units (packs or
+  // servings), so how many units are actually orderable is stock / per-sale.
+  const perSale = Math.max(1, selectedVariant?.stockPerSale ?? 1);
+  const availableUnits = Math.floor((selectedVariant?.stock ?? 0) / perSale);
+
   // A product saved without any variant would otherwise crash on render.
   const hasVariants = item.variants.length > 0 && !!selectedVariant;
-  const isOutOfStock = !hasVariants || (selectedVariant!.stock ?? 0) <= 0;
+  const isOutOfStock = !hasVariants || availableUnits <= 0;
   const isDisabled = isOutOfStock || !!storeClosed;
   const hasAnyPromo = item.variants.some((v) => !!v.promoName);
 
   const handleAddToCart = () => {
     if (!hasVariants) return;
-    addItem(item, selectedVariant!, quantity);
+    addItem(item, selectedVariant!, Math.min(quantity, availableUnits));
     setSnackbarOpen(true);
     setQuantity(1);
   };
@@ -161,19 +167,27 @@ const MenuCard: React.FC<MenuCardProps> = ({ item, storeClosed }) => {
               label="Pilih Varian"
               onChange={(e) => {
                 const v = item.variants.find((variant) => variant.label === e.target.value);
-                if (v) setSelectedVariant(v);
+                if (v) {
+                  setSelectedVariant(v);
+                  // A smaller stock level must not keep the previous quantity.
+                  const units = Math.floor((v.stock ?? 0) / Math.max(1, v.stockPerSale ?? 1));
+                  setQuantity((q) => Math.max(1, Math.min(q, units || 1)));
+                }
               }}
               aria-label={`Pilih varian ${item.name}`}
             >
-              {item.variants.map((v) => (
-                <MuiMenuItem key={v.label} value={v.label} disabled={(v.stock ?? 0) <= 0}>
-                  {v.label} ({v.pcs}) — {formatRupiah(v.price)}
-                  {v.originalPrice && v.originalPrice !== v.price && (
-                    <>&nbsp;<s style={{ opacity: 0.5, fontSize: '0.85em' }}>{formatRupiah(v.originalPrice)}</s></>
-                  )}
-                  {(v.stock ?? 0) <= 0 ? ' (Habis)' : ''}
-                </MuiMenuItem>
-              ))}
+              {item.variants.map((v) => {
+                const units = Math.floor((v.stock ?? 0) / Math.max(1, v.stockPerSale ?? 1));
+                return (
+                  <MuiMenuItem key={v.label} value={v.label} disabled={units <= 0}>
+                    {v.label} ({v.pcs}) — {formatRupiah(v.price)}
+                    {v.originalPrice && v.originalPrice !== v.price && (
+                      <>&nbsp;<s style={{ opacity: 0.5, fontSize: '0.85em' }}>{formatRupiah(v.originalPrice)}</s></>
+                    )}
+                    {units <= 0 ? ' (Habis)' : ''}
+                  </MuiMenuItem>
+                );
+              })}
             </Select>
           </FormControl>
 
@@ -214,12 +228,20 @@ const MenuCard: React.FC<MenuCardProps> = ({ item, storeClosed }) => {
             </Typography>
             <IconButton
               size="small"
-              onClick={() => setQuantity((q) => q + 1)}
+              onClick={() => setQuantity((q) => Math.min(availableUnits, q + 1))}
+              disabled={quantity >= availableUnits}
               aria-label="Tambah jumlah"
             >
               <AddIcon />
             </IconButton>
           </Box>
+
+          {hasVariants && !isOutOfStock && (
+            <Typography variant="caption" color="text.secondary" sx={{ mt: 0.25 }}>
+              Tersisa {availableUnits} {perSale > 1 ? 'porsi' : ''}
+              {perSale > 1 ? ` · ${selectedVariant?.stock} pcs` : ''}
+            </Typography>
+          )}
 
           <Button
             variant="contained"

@@ -211,7 +211,7 @@ const ReportsPage: React.FC = () => {
                             <Cell key={i} fill={BRAND_COLORS[i % BRAND_COLORS.length]} />
                           ))}
                         </Pie>
-                        <RechartTooltip formatter={(val) => [`${String(val)} terjual`]} />
+                        <RechartTooltip formatter={(val) => [`${String(val)} pcs terjual`]} />
                       </PieChart>
                     </ResponsiveContainer>
                   </Box>
@@ -229,7 +229,9 @@ const ReportsPage: React.FC = () => {
                             {v.product_name} – {v.variant_label}
                           </Typography>
                           <Typography variant="caption" color="text.secondary">
-                            {v.total_sold} terjual · {formatRp(Number(v.total_revenue))}
+                            {v.total_sold} pcs terjual
+                            {v.total_units_sold != null ? ` · ${v.total_units_sold} porsi` : ''}
+                            {' · '}{formatRp(Number(v.total_revenue))}
                           </Typography>
                         </Box>
                         <Chip label={v.category_name} size="small" sx={{ bgcolor: '#FFF3E0', color: '#8B4513', fontSize: 10 }} />

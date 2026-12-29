@@ -3,6 +3,15 @@ export function formatRupiah(amount: number): string {
   return 'Rp' + num.toLocaleString('id-ID').replace(/,/g, '.');
 }
 
+/**
+ * How many units (packs/servings) can still be ordered from a variant.
+ * `stock` is counted in pieces while `stockPerSale` says how many pieces
+ * one unit consumes, so an orderable unit is stock / per-sale.
+ */
+export function variantUnitsLeft(variant: { stock?: number; stockPerSale?: number }): number {
+  return Math.floor((variant.stock ?? 0) / Math.max(1, variant.stockPerSale ?? 1));
+}
+
 export function generateOrderNumber(): string {
   const now = new Date();
   const dateStr =

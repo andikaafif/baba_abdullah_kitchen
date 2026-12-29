@@ -108,7 +108,7 @@ const DashboardOverviewPage: React.FC = () => {
           <KpiCard
             title="Penjualan Hari Ini"
             value={formatRp(Number(todayData?.total_revenue ?? 0))}
-            subtitle={`${todayItemsSold} item terjual · ${todayData?.order_count ?? 0} pesanan`}
+            subtitle={`${todayItemsSold} pcs terjual · ${todayData?.order_count ?? 0} pesanan`}
             icon={<MonetizationOn />}
             color="#F6C453"
           />

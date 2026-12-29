@@ -8,7 +8,10 @@ export interface SalesPoint {
   order_count: number;
   total_revenue: number;
   total_profit?: number;
+  /** Pieces (stock units) sold in the period. */
   total_items_sold?: number;
+  /** Units (packs/servings) ordered in the period. */
+  total_units_sold?: number;
 }
 
 export interface TopVariant {
@@ -17,7 +20,10 @@ export interface TopVariant {
   category_name: string;
   variant_label: string;
   pcs: string;
+  /** Pieces (stock units) sold. */
   total_sold: number;
+  /** Units (packs/servings) ordered. */
+  total_units_sold?: number;
   total_revenue: number;
 }
 

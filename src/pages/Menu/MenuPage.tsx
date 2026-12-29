@@ -64,6 +64,7 @@ function mapProductToMenuItem(p: PublicProduct): MenuItem {
       price: Number(v.price),
       costPrice: Number(v.cost_price ?? 0),
       stock: v.stock ?? 0,
+      stockPerSale: Math.max(1, Number(v.stock_per_sale) || 1),
     })),
     addons: p.addons,
     image: resolveImage(p.photo_url),
