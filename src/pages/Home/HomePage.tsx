@@ -120,7 +120,7 @@ const HomePage: React.FC = () => {
           return slug === 'dimsum' || name === 'dimsum' || slug === 'nasi' || name === 'nasi';
         };
 
-        const products = res.data.filter(isFeatured).slice(0, 6);
+        const products = res.data.filter(isFeatured).slice(0, 3); // Limit to 3 featured items
         const items = products.map(mapProductToMenuItem);
         const itemsWithOos = items.map((item) => ({
           ...item,
@@ -361,7 +361,7 @@ const HomePage: React.FC = () => {
             mx="auto"
             sx={{ animation: 'fadeInUp 0.6s ease 0.1s both' }}
           >
-            Pilihan dim sum dan masakan Timur Tengah terpopuler yang disukai pelanggan setia kami
+            Pilihan dim sum dan masakan matang terpopuler yang disukai pelanggan setia kami
           </Typography>
           <Grid container spacing={3}>
             {loading ? (
