@@ -37,8 +37,8 @@ const benefits = [
   },
   {
     icon: <GrainIcon />,
-    title: 'Khas Timur Tengah',
-    desc: 'Nasi mandhi dan masakan Timur Tengah otentik, dimasak segar setiap hari',
+    title: 'Masakan Matang',
+    desc: 'Dimasak dari bahan pilihan untuk keluarga Anda.',
   },
 ];
 
