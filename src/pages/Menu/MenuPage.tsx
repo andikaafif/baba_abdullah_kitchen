@@ -25,6 +25,7 @@ import { useNavigate } from 'react-router-dom';
 import type { MenuItem } from '../../types';
 import MenuCard from '../../components/menu/MenuCard';
 import MenuCardSkeleton from '../../components/menu/MenuCardSkeleton';
+// import StickyCartBar from '../../components/menu/StickyCartBar';
 import { useCartStore } from '../../store/cartStore';
 import { useUIStore } from '../../store/uiStore';
 import { storefrontApi, type PublicProduct, type PublicPromotion, API_BASE } from '../../services/storefrontApi';
@@ -330,6 +331,8 @@ const MenuPage: React.FC = () => {
           <ShoppingCartIcon />
         </Badge>
       </Fab>
+
+      {/* <StickyCartBar /> */}
     </Box>
   );
 };

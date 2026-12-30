@@ -25,7 +25,7 @@ const CartPage: React.FC = () => {
 
   if (items.length === 0) {
     return (
-      <Container maxWidth="sm" sx={{ py: 8, textAlign: 'center' }}>
+      <Container maxWidth="sm" sx={{ py: 8, textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
         <ShoppingCartOutlinedIcon sx={{ fontSize: 72, color: 'text.disabled', mb: 2 }} />
         <Typography variant="h5" fontWeight={700} gutterBottom>
           Keranjang Kosong

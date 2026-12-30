@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Card,
   CardMedia,
@@ -23,6 +23,9 @@ import { useCartStore } from '../../store/cartStore';
 import { useUIStore } from '../../store/uiStore';
 import { formatRupiah } from '../../utils/format';
 import { flyToCart } from '../../utils/flyToCart';
+import QuickViewDialog from './QuickViewDialog';
+import { plateTokens, glassFieldSx } from './plateStyles';
+import { useStickyCartStore, STICKY_ADD_EVENT, type StickyProduct } from '../../store/stickyCartStore';
 
 interface MenuCardProps {
   item: MenuItem;
@@ -44,6 +47,9 @@ function categoryColor(name: string): string {
 const MenuCard: React.FC<MenuCardProps> = ({ item, storeClosed }) => {
   const addItem = useCartStore((s) => s.addItem);
   const highContrast = useUIStore((s) => s.highContrast);
+  const registerSticky = useStickyCartStore((s) => s.register);
+  const unregisterSticky = useStickyCartStore((s) => s.unregister);
+  const setStickyActive = useStickyCartStore((s) => s.setActive);
   const cardRef = useRef<HTMLDivElement>(null);
   const [selectedVariant, setSelectedVariant] = useState<MenuVariant | undefined>(
     item.variants.find((v) => Math.floor((v.stock ?? 0) / Math.max(1, v.stockPerSale ?? 1)) > 0)
@@ -51,6 +57,7 @@ const MenuCard: React.FC<MenuCardProps> = ({ item, storeClosed }) => {
   );
   const [quantity, setQuantity] = useState(1);
   const [snackbarOpen, setSnackbarOpen] = useState(false);
+  const [quickViewOpen, setQuickViewOpen] = useState(false);
 
   // Stock is counted in pieces, but the customer orders in units (packs or
   // servings), so how many units are actually orderable is stock / per-sale.
@@ -67,9 +74,8 @@ const MenuCard: React.FC<MenuCardProps> = ({ item, storeClosed }) => {
   // unobstructed. It keeps the liquid-glass look with a fixed footprint:
   // the description is clamped and the stock line always reserves its row, so
   // a long description or a missing stock line cannot resize the panel.
-  const plateText = highContrast ? '#000000' : '#FFFFFF';
-  const plateMuted = highContrast ? '#1A1A1A' : 'rgba(255,255,255,0.84)';
-  const plateLine = highContrast ? '#000000' : 'rgba(255,255,255,0.38)';
+  const { text: plateText, muted: plateMuted, line: plateLine, price: platePrice } =
+    plateTokens(highContrast);
 
   const handleAddToCart = () => {
     if (!hasVariants) return;
@@ -79,6 +85,52 @@ const MenuCard: React.FC<MenuCardProps> = ({ item, storeClosed }) => {
     setSnackbarOpen(true);
     setQuantity(1);
   };
+
+  // Keep the sticky bar pointed at whichever addable card is on screen. Only
+  // cards that can actually be added register, so the bar never offers a
+  // product that is out of stock.
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el || isDisabled) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => entries.forEach((e) => { if (e.isIntersecting) setStickyActive(item.id); }),
+      { rootMargin: '-45% 0px -45% 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [item.id, isDisabled, setStickyActive]);
+
+  // Publish the current selection so the bar shows this variant's price.
+  useEffect(() => {
+    if (isDisabled) {
+      unregisterSticky(item.id);
+      return;
+    }
+    const product: StickyProduct = {
+      id: item.id,
+      name: item.name,
+      image: item.image,
+      price: selectedVariant ? formatRupiah(selectedVariant.price) : '—',
+      strikethrough:
+        selectedVariant?.originalPrice != null && selectedVariant.originalPrice !== selectedVariant.price
+          ? formatRupiah(selectedVariant.originalPrice)
+          : undefined,
+    };
+    registerSticky(product);
+  }, [item.id, item.name, item.image, selectedVariant, isDisabled, registerSticky, unregisterSticky]);
+
+  // Unregister on unmount so a filtered-out card cannot leave a stale entry.
+  useEffect(() => () => unregisterSticky(item.id), [item.id, unregisterSticky]);
+
+  // The sticky bar asks this card to add its own current selection.
+  useEffect(() => {
+    const onRequest = (e: Event) => {
+      if ((e as CustomEvent<{ id: string }>).detail?.id === item.id) handleAddToCart();
+    };
+    window.addEventListener(STICKY_ADD_EVENT, onRequest);
+    return () => window.removeEventListener(STICKY_ADD_EVENT, onRequest);
+  });
 
   return (
     <>
@@ -115,6 +167,31 @@ const MenuCard: React.FC<MenuCardProps> = ({ item, storeClosed }) => {
             transition: 'transform 0.5s cubic-bezier(.4,0,.2,1)',
           }}
           loading="lazy"
+        />
+        {/* Tapping the photo opens quick view. A real button (not a clickable
+            card) so it stays keyboard reachable without swallowing the panel's
+            own controls; the panel paints above it. */}
+        <Box
+          component="button"
+          type="button"
+          onClick={() => setQuickViewOpen(true)}
+          aria-label={`Lihat detail ${item.name}`}
+          sx={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 1,
+            m: 0,
+            p: 0,
+            border: 'none',
+            background: 'transparent',
+            cursor: 'pointer',
+            WebkitTapHighlightColor: 'transparent',
+            '&:focus-visible': {
+              outline: '3px solid',
+              outlineColor: 'primary.main',
+              outlineOffset: -3,
+            },
+          }}
         />
         {/* Category and subcategory sit side by side on the left; the promo
             chip is pushed to the right. Laying them out in one flex row (rather
@@ -182,7 +259,7 @@ const MenuCard: React.FC<MenuCardProps> = ({ item, storeClosed }) => {
             px: 1.75,
             pt: 1.5,
             pb: 1.5,
-            // Literal px: a bare number would multiply by theme.shape.borderRadius (16).
+            // A bare number would multiply by theme.shape.borderRadius (16).
             borderRadius: '12px',
             overflow: 'hidden',
             color: plateText,
@@ -233,25 +310,7 @@ const MenuCard: React.FC<MenuCardProps> = ({ item, storeClosed }) => {
             fullWidth
             size="small"
             disabled={!hasVariants}
-            sx={{
-              '& .MuiInputLabel-root': { color: plateMuted },
-              '& .MuiInputLabel-root.Mui-focused': { color: plateText },
-              '& .MuiInputLabel-root.Mui-disabled': { color: plateMuted, opacity: 1 },
-              '& .MuiOutlinedInput-root': {
-                color: plateText,
-                WebkitTextFillColor: plateText,
-                background: highContrast ? 'transparent' : 'rgba(255,255,255,0.14)',
-                '& fieldset': { borderColor: plateLine },
-                '&:hover fieldset': { borderColor: plateText },
-                '&.Mui-focused fieldset': { borderColor: plateText, borderWidth: 2 },
-              },
-              '& .MuiOutlinedInput-root.Mui-disabled': {
-                WebkitTextFillColor: plateMuted,
-                '& fieldset': { borderColor: plateLine },
-              },
-              '& .MuiSelect-icon': { color: plateText },
-              '& .MuiSelect-icon.Mui-disabled': { color: plateMuted },
-            }}
+            sx={glassFieldSx(highContrast)}
           >
             <InputLabel id={`variant-label-${item.id}`}>Pilih Varian</InputLabel>
             <Select
@@ -301,7 +360,7 @@ const MenuCard: React.FC<MenuCardProps> = ({ item, storeClosed }) => {
               <Typography
                 variant="h6"
                 fontWeight={700}
-                sx={{ color: highContrast ? '#000000' : '#F6C453' }}
+                sx={{ color: platePrice }}
               >
                 {selectedVariant ? formatRupiah(selectedVariant.price) : '—'}
               </Typography>
@@ -395,12 +454,64 @@ const MenuCard: React.FC<MenuCardProps> = ({ item, storeClosed }) => {
               mt: 0.5,
               backgroundColor: highContrast ? '#000000' : undefined,
               color: highContrast ? '#FFFFFF' : undefined,
+              position: 'relative',
+              overflow: 'hidden',
+              isolation: 'isolate',
+              // Icon and label ride above the sweep.
+              '& > span': { position: 'relative', zIndex: 2 },
+              // One moving highlight to give this action presence. It sits over
+              // the fill but under the text, and it only runs while the button is
+              // usable, so a disabled (out of stock) button stays still.
+              '&::after': {
+                content: '""',
+                position: 'absolute',
+                inset: 0,
+                zIndex: 1,
+                pointerEvents: 'none',
+                // background: highContrast
+                //   ? 'none'
+                //   : 'linear-gradient(105deg, transparent 38%, rgba(255,255,255,0.32) 50%, transparent 62%)',
+                backgroundSize: '220% 100%',
+                backgroundRepeat: 'no-repeat',
+                display: highContrast ? 'none' : 'block',
+                // animation: 'shimmer 3s linear infinite',
+              },
+              '&:hover::after': { animationDuration: '1.4s' },
+              '&.Mui-disabled::after': { display: 'none' },
+              '@media (prefers-reduced-motion: reduce)': {
+                '&::after': { display: 'none' },
+              },
             }}
           >
-            {storeClosed ? 'Toko Tutup' : isOutOfStock ? 'Stok Habis' : 'Tambah ke Keranjang'}
+            <Box component="span" sx={{ position: 'relative', zIndex: 2 }}>
+              {storeClosed ? 'Toko Tutup' : isOutOfStock ? 'Stok Habis' : 'Tambah ke Keranjang'}
+            </Box>
           </Button>
         </Box>
       </Card>
+
+      <QuickViewDialog
+        open={quickViewOpen}
+        onClose={() => setQuickViewOpen(false)}
+        item={item}
+        categoryBg={categoryColor(item.category)}
+        selectedVariant={selectedVariant}
+        onSelectVariant={(v) => {
+          setSelectedVariant(v);
+          // A smaller stock level must not keep the previous quantity.
+          const units = Math.floor((v.stock ?? 0) / Math.max(1, v.stockPerSale ?? 1));
+          setQuantity((q) => Math.max(1, Math.min(q, units || 1)));
+        }}
+        quantity={quantity}
+        onQuantityChange={setQuantity}
+        availableUnits={availableUnits}
+        perSale={perSale}
+        hasVariants={hasVariants}
+        isOutOfStock={isOutOfStock}
+        isDisabled={isDisabled}
+        storeClosed={storeClosed}
+        onAddToCart={handleAddToCart}
+      />
 
       <Snackbar
         open={snackbarOpen}

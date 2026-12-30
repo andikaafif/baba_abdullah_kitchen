@@ -8,6 +8,7 @@ import ChildCareIcon from '@mui/icons-material/ChildCare';
 import StarIcon from '@mui/icons-material/Star';
 import GrainIcon from '@mui/icons-material/Grain';
 import MenuCard from '../../components/menu/MenuCard';
+// import StickyCartBar from '../../components/menu/StickyCartBar';
 import BrandLogo from '../../components/BrandLogo';
 import { storefrontApi, type PublicProduct, type PublicPromotion } from '../../services/storefrontApi';
 import type { MenuItem } from '../../types';
@@ -409,6 +410,8 @@ const HomePage: React.FC = () => {
           © 2026 Dapoer Baba Abdullah. All rights reserved. powered by <a href="https://umsoftware.id" style={{ color: 'inherit', textDecoration: 'underline' }}>UM Software</a>
         </Typography>
       </Box>
+
+      {/* <StickyCartBar /> */}
     </Box>
   );
 };
