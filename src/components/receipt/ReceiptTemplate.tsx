@@ -31,7 +31,7 @@ const ReceiptTemplate = React.forwardRef<HTMLDivElement, ReceiptTemplateProps>(
           <Typography variant="h6" fontWeight={700}>
             Dapoer Baba Abdullah
           </Typography>
-          <Typography variant="caption">🥟 Dim Sum Homemade Premium</Typography>
+          <Typography variant="caption">🥟 Dim Sum & Aneka Sajian Keluarga</Typography>
         </Box>
 
         <Box sx={{ mt: 2, mb: 1 }}>

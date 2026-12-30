@@ -176,7 +176,7 @@ const MenuPage: React.FC = () => {
           Menu Kami
         </Typography>
         <Typography variant="body1" sx={{ opacity: 0.88, mt: 0.5, animation: 'fadeInUp 0.5s ease 0.1s both' }}>
-          Pilih dim sum favoritmu 🥟
+          Pilih dim sum dan masakan favoritmu 🥟
         </Typography>
       </Box>
 
@@ -303,6 +303,7 @@ const MenuPage: React.FC = () => {
         color="primary"
         aria-label={`Buka keranjang, ${cartTotal} item`}
         onClick={() => setCartSheetOpen(true)}
+        data-cart-anchor
         sx={{
           position: 'fixed',
           bottom: { xs: 'calc(80px + env(safe-area-inset-bottom))', md: 24 },

@@ -36,8 +36,8 @@ const benefits = [
   },
   {
     icon: <GrainIcon />,
-    title: 'Low Gluten',
-    desc: 'Rendah gluten, lebih mudah dicerna dan ramah lambung',
+    title: 'Khas Timur Tengah',
+    desc: 'Nasi mandhi dan masakan Timur Tengah otentik, dimasak segar setiap hari',
   },
 ];
 
@@ -110,12 +110,16 @@ const HomePage: React.FC = () => {
           oosMap.set(oos.variant_id, { message: oos.message, restock_at: oos.restock_at });
         }
 
-        // The home page is the dim sum shopfront, so only the Dimsum category
-        // is featured here. Everything else stays reachable from /menu.
-        const isDimsum = (p: PublicProduct) =>
-          p.category_slug === 'dimsum' || p.category_name?.toLowerCase() === 'dimsum';
+        // The home page is the shopfront: dim sum plus the cooked Middle
+        // Eastern dishes (nasi mandhi and friends). Everything else stays
+        // reachable from /menu.
+        const isFeatured = (p: PublicProduct) => {
+          const slug = (p.category_slug || '').toLowerCase();
+          const name = (p.category_name || '').toLowerCase();
+          return slug === 'dimsum' || name === 'dimsum' || slug === 'nasi' || name === 'nasi';
+        };
 
-        const products = res.data.filter(isDimsum).slice(0, 4);
+        const products = res.data.filter(isFeatured).slice(0, 6);
         const items = products.map(mapProductToMenuItem);
         const itemsWithOos = items.map((item) => ({
           ...item,
@@ -208,7 +212,7 @@ const HomePage: React.FC = () => {
               animation: 'fadeInUp 0.7s ease 0.15s both',
             }}
           >
-            Dim Sum Homemade Premium
+            Dim Sum & Aneka Sajian Keluarga
           </Typography>
           <Typography
             variant="body1"
@@ -221,8 +225,9 @@ const HomePage: React.FC = () => {
               animation: 'fadeInUp 0.7s ease 0.3s both',
             }}
           >
-            Nikmati cita rasa dim sum autentik yang dibuat dengan bahan pilihan, tanpa MSG, segar
-            setiap hari. Cocok untuk keluarga dan si kecil.
+            Nikmati dim sum andalan yang dibuat dengan bahan pilihan, 
+            lengkap dengan aneka masakan matang, dan 
+            minuman segar. Dimasak dari bahan pilihan untuk keluarga Anda.
           </Typography>
           <Button
             variant="contained"
@@ -341,7 +346,7 @@ const HomePage: React.FC = () => {
             mx="auto"
             sx={{ animation: 'fadeInUp 0.6s ease 0.1s both' }}
           >
-            Pilihan dim sum terpopuler yang disukai pelanggan setia kami
+            Pilihan dim sum dan masakan Timur Tengah terpopuler yang disukai pelanggan setia kami
           </Typography>
           <Grid container spacing={3}>
             {loading ? (
@@ -349,7 +354,7 @@ const HomePage: React.FC = () => {
                 <CircularProgress />
               </Box>
             ) : featuredItems.map((item) => (
-              <Grid size={{ xs: 12, sm: 6, md: 3 }} key={item.id}>
+              <Grid size={{ xs: 12, sm: 6, md: 4 }} key={item.id}>
                 <MenuCard item={item} storeClosed={storeClosed} />
               </Grid>
             ))}
@@ -382,7 +387,7 @@ const HomePage: React.FC = () => {
           🥟 Dapoer Baba Abdullah
         </Typography>
         <Typography variant="body2" sx={{ opacity: 0.85, mt: 1 }}>
-          Dim Sum Homemade Premium · Segar Setiap Hari
+          Dim Sum & Masakan Timur Tengah · Segar Setiap Hari
         </Typography>
         <Typography variant="body2" sx={{ opacity: 0.85, mt: 0.5 }}>
           WhatsApp: +62 822-6007-0364

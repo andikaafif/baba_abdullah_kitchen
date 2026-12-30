@@ -1,9 +1,7 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Card,
   CardMedia,
-  CardContent,
-  CardActions,
   Typography,
   Button,
   Box,
@@ -22,7 +20,9 @@ import RemoveIcon from '@mui/icons-material/Remove';
 import LocalOfferIcon from '@mui/icons-material/LocalOffer';
 import type { MenuItem, MenuVariant } from '../../types';
 import { useCartStore } from '../../store/cartStore';
+import { useUIStore } from '../../store/uiStore';
 import { formatRupiah } from '../../utils/format';
+import { flyToCart } from '../../utils/flyToCart';
 
 interface MenuCardProps {
   item: MenuItem;
@@ -43,6 +43,8 @@ function categoryColor(name: string): string {
 
 const MenuCard: React.FC<MenuCardProps> = ({ item, storeClosed }) => {
   const addItem = useCartStore((s) => s.addItem);
+  const highContrast = useUIStore((s) => s.highContrast);
+  const cardRef = useRef<HTMLDivElement>(null);
   const [selectedVariant, setSelectedVariant] = useState<MenuVariant | undefined>(
     item.variants.find((v) => Math.floor((v.stock ?? 0) / Math.max(1, v.stockPerSale ?? 1)) > 0)
       ?? item.variants[0]
@@ -61,9 +63,19 @@ const MenuCard: React.FC<MenuCardProps> = ({ item, storeClosed }) => {
   const isDisabled = isOutOfStock || !!storeClosed;
   const hasAnyPromo = item.variants.some((v) => !!v.promoName);
 
+  // The info panel sits below the photo, not over it, so the image stays
+  // unobstructed. It keeps the liquid-glass look with a fixed footprint:
+  // the description is clamped and the stock line always reserves its row, so
+  // a long description or a missing stock line cannot resize the panel.
+  const plateText = highContrast ? '#000000' : '#FFFFFF';
+  const plateMuted = highContrast ? '#1A1A1A' : 'rgba(255,255,255,0.84)';
+  const plateLine = highContrast ? '#000000' : 'rgba(255,255,255,0.38)';
+
   const handleAddToCart = () => {
     if (!hasVariants) return;
     addItem(item, selectedVariant!, Math.min(quantity, availableUnits));
+    // Launch from the card itself so the arc reads as "this dish -> cart".
+    flyToCart(item.image, cardRef.current);
     setSnackbarOpen(true);
     setQuantity(1);
   };
@@ -71,10 +83,16 @@ const MenuCard: React.FC<MenuCardProps> = ({ item, storeClosed }) => {
   return (
     <>
       <Card
+        ref={cardRef}
         sx={{
           height: '100%',
+          // The photo is absolutely positioned, so the card needs its own
+          // height for the image to fill.
+          minHeight: 440,
           display: 'flex',
           flexDirection: 'column',
+          // Pushes the in-flow glass panel to the bottom, over the photo.
+          justifyContent: 'flex-end',
           position: 'relative',
           overflow: 'hidden',
           '&:hover .menu-card-image': {
@@ -82,84 +100,159 @@ const MenuCard: React.FC<MenuCardProps> = ({ item, storeClosed }) => {
           },
         }}
       >
-        <Box sx={{ position: 'relative', overflow: 'hidden' }}>
-          <CardMedia
-            component="img"
-            height="200"
-            image={item.image}
-            alt={item.name}
-            className="menu-card-image"
-            sx={{ objectFit: 'cover', transition: 'transform 0.5s cubic-bezier(.4,0,.2,1)' }}
-            loading="lazy"
-          />
-          {/* Category and subcategory sit side by side on the left; the promo
-              chip is pushed to the right. Laying them out in one flex row (rather
-              than positioning each chip) means they cannot overlap each other. */}
-          <Box
-            sx={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              right: 0,
-              display: 'flex',
-              alignItems: 'flex-start',
-              justifyContent: 'space-between',
-              gap: 1,
-              p: 1,
-            }}
-          >
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', minWidth: 0 }}>
+        {/* The photo fills the whole card; the glass panel floats in front. */}
+        <CardMedia
+          component="img"
+          image={item.image}
+          alt={item.name}
+          className="menu-card-image"
+          sx={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            transition: 'transform 0.5s cubic-bezier(.4,0,.2,1)',
+          }}
+          loading="lazy"
+        />
+        {/* Category and subcategory sit side by side on the left; the promo
+            chip is pushed to the right. Laying them out in one flex row (rather
+            than positioning each chip) means they cannot overlap each other. */}
+        <Box
+          sx={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            zIndex: 1,
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: 1,
+            p: 1,
+          }}
+        >
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', minWidth: 0 }}>
+            <Chip
+              label={item.category}
+              size="small"
+              sx={{
+                bgcolor: categoryColor(item.category),
+                color: '#fff',
+                fontWeight: 700,
+                fontSize: '0.7rem',
+              }}
+            />
+            {item.subcategory && (
               <Chip
-                label={item.category}
+                label={item.subcategory}
                 size="small"
                 sx={{
-                  bgcolor: categoryColor(item.category),
-                  color: '#fff',
+                  bgcolor: 'rgba(255,255,255,0.92)',
+                  color: categoryColor(item.category),
                   fontWeight: 700,
                   fontSize: '0.7rem',
                 }}
               />
-              {item.subcategory && (
-                <Chip
-                  label={item.subcategory}
-                  size="small"
-                  sx={{
-                    bgcolor: 'rgba(255,255,255,0.92)',
-                    color: categoryColor(item.category),
-                    fontWeight: 700,
-                    fontSize: '0.7rem',
-                  }}
-                />
-              )}
-            </Box>
-            {hasAnyPromo && (
-              <Chip
-                icon={<LocalOfferIcon />}
-                label="Promo"
-                size="small"
-                color="error"
-                sx={{ fontWeight: 700, fontSize: '0.7rem', flexShrink: 0 }}
-              />
             )}
           </Box>
+          {hasAnyPromo && (
+            <Chip
+              icon={<LocalOfferIcon />}
+              label="Promo"
+              size="small"
+              color="error"
+              sx={{ fontWeight: 700, fontSize: '0.7rem', flexShrink: 0 }}
+            />
+          )}
         </Box>
 
-        <CardContent sx={{ flex: 1 }}>
-          <Typography variant="h6" fontWeight={700} gutterBottom>
+        {/* Glass panel. A fixed height keeps every card the same shape no matter
+            how long the description is or whether the stock line shows. */}
+        <Box
+          sx={{
+            position: 'relative',
+            zIndex: 1,
+            flexShrink: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            m: 1,
+            mt: 0,
+            px: 1.75,
+            pt: 1.5,
+            pb: 1.5,
+            // Literal px: a bare number would multiply by theme.shape.borderRadius (16).
+            borderRadius: '12px',
+            overflow: 'hidden',
+            color: plateText,
+            background: highContrast ? '#FFFFFF' : 'rgba(20,12,8,0.82)',
+            backdropFilter: highContrast ? 'none' : 'blur(12px) saturate(1.6)',
+            WebkitBackdropFilter: highContrast ? 'none' : 'blur(12px) saturate(1.6)',
+            border: highContrast ? '2px solid #000000' : '1px solid rgba(255,255,255,0.22)',
+            boxShadow: highContrast
+              ? 'none'
+              : 'inset 0 1px 0 rgba(255,255,255,0.28), 0 8px 24px rgba(0,0,0,0.35)',
+          }}
+        >
+          <Typography
+            variant="h6"
+            fontWeight={700}
+            sx={{
+              lineHeight: 1.3,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
             {item.name}
           </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.5 }}>
-            {item.description}
+          {/* Fixed two-line slot. When a product has no description it shows how
+              many variants exist, so the panel never reads as empty text. */}
+          <Typography
+            variant="body2"
+            sx={{
+              color: plateMuted,
+              lineHeight: '21px',
+              mt: 0.25,
+              mb: 1.25,
+              height: 42,
+              overflow: 'hidden',
+              display: '-webkit-box',
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: 'vertical',
+            }}
+          >
+            {item.description ||
+              (item.variants.length > 1
+                ? `Tersedia ${item.variants.length} pilihan varian.`
+                : 'Tersedia dalam satu pilihan.')}
           </Typography>
-        </CardContent>
 
-        <CardActions sx={{ px: 2, pb: 2, flexDirection: 'column', gap: 1 }}>
-          {!hasVariants && (
-            <Alert severity="warning" sx={{ width: '100%', py: 0 }}>
-              Produk ini belum punya varian.
-            </Alert>
-          )}
-          <FormControl fullWidth size="small" sx={{ mb: 0.5 }} disabled={!hasVariants}>
+          <FormControl
+            fullWidth
+            size="small"
+            disabled={!hasVariants}
+            sx={{
+              '& .MuiInputLabel-root': { color: plateMuted },
+              '& .MuiInputLabel-root.Mui-focused': { color: plateText },
+              '& .MuiInputLabel-root.Mui-disabled': { color: plateMuted, opacity: 1 },
+              '& .MuiOutlinedInput-root': {
+                color: plateText,
+                WebkitTextFillColor: plateText,
+                background: highContrast ? 'transparent' : 'rgba(255,255,255,0.14)',
+                '& fieldset': { borderColor: plateLine },
+                '&:hover fieldset': { borderColor: plateText },
+                '&.Mui-focused fieldset': { borderColor: plateText, borderWidth: 2 },
+              },
+              '& .MuiOutlinedInput-root.Mui-disabled': {
+                WebkitTextFillColor: plateMuted,
+                '& fieldset': { borderColor: plateLine },
+              },
+              '& .MuiSelect-icon': { color: plateText },
+              '& .MuiSelect-icon.Mui-disabled': { color: plateMuted },
+            }}
+          >
             <InputLabel id={`variant-label-${item.id}`}>Pilih Varian</InputLabel>
             <Select
               labelId={`variant-label-${item.id}`}
@@ -191,57 +284,105 @@ const MenuCard: React.FC<MenuCardProps> = ({ item, storeClosed }) => {
             </Select>
           </FormControl>
 
-          <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, flexWrap: 'wrap', width: '100%', mb: 0.5 }}>
-            <Typography variant="h6" color="primary" fontWeight={700}>
-              {selectedVariant ? formatRupiah(selectedVariant.price) : '—'}
-            </Typography>
-            {selectedVariant?.originalPrice != null && selectedVariant.originalPrice !== selectedVariant.price && (
-              <Typography
-                variant="body2"
-                color="text.secondary"
-                sx={{ textDecoration: 'line-through', opacity: 0.6 }}
-              >
-                {formatRupiah(selectedVariant.originalPrice)}
-              </Typography>
-            )}
-          </Box>
+          {/* Price sits beside the stepper and reads from the selected variant,
+              so changing the variant moves the number in the same block. */}
           <Box
             sx={{
               display: 'flex',
               alignItems: 'center',
-              border: '1px solid',
-              borderColor: 'divider',
-              borderRadius: 2,
-              width: '100%',
               justifyContent: 'space-between',
+              gap: 1.5,
+              flexWrap: 'nowrap',
+              height: 40,
+              mt: 1.25,
             }}
           >
-            <IconButton
-              size="small"
-              onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-              aria-label="Kurangi jumlah"
+            <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0, overflow: 'hidden' }}>
+              <Typography
+                variant="h6"
+                fontWeight={700}
+                sx={{ color: highContrast ? '#000000' : '#F6C453' }}
+              >
+                {selectedVariant ? formatRupiah(selectedVariant.price) : '—'}
+              </Typography>
+              {selectedVariant?.originalPrice != null && selectedVariant.originalPrice !== selectedVariant.price && (
+                <Typography
+                  variant="body2"
+                  sx={{ textDecoration: 'line-through', color: plateMuted }}
+                >
+                  {formatRupiah(selectedVariant.originalPrice)}
+                </Typography>
+              )}
+            </Box>
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                border: '1px solid',
+                borderColor: plateLine,
+                borderRadius: 2,
+                flexShrink: 0,
+              }}
             >
-              <RemoveIcon />
-            </IconButton>
-            <Typography fontWeight={600} minWidth={32} textAlign="center">
-              {quantity}
-            </Typography>
-            <IconButton
-              size="small"
-              onClick={() => setQuantity((q) => Math.min(availableUnits, q + 1))}
-              disabled={quantity >= availableUnits}
-              aria-label="Tambah jumlah"
-            >
-              <AddIcon />
-            </IconButton>
+              <IconButton
+                size="small"
+                onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                aria-label="Kurangi jumlah"
+                sx={{ color: plateText }}
+              >
+                <RemoveIcon fontSize="small" />
+              </IconButton>
+              <Typography fontWeight={600} minWidth={28} textAlign="center" sx={{ color: plateText }}>
+                {quantity}
+              </Typography>
+              <IconButton
+                size="small"
+                onClick={() => setQuantity((q) => Math.min(availableUnits, q + 1))}
+                disabled={quantity >= availableUnits}
+                aria-label="Tambah jumlah"
+                sx={{ color: plateText }}
+              >
+                <AddIcon fontSize="small" />
+              </IconButton>
+            </Box>
           </Box>
 
-          {hasVariants && !isOutOfStock && (
-            <Typography variant="caption" color="text.secondary" sx={{ mt: 0.25 }}>
-              Tersisa {availableUnits} {perSale > 1 ? 'porsi' : ''}
-              {perSale > 1 ? ` · ${selectedVariant?.stock} pcs` : ''}
-            </Typography>
-          )}
+          {/* Reserved status block, always two caption lines tall. Content
+              priority: no-variant warning, then out-of-stock detail (message +
+              restock, or a plain notice), else the stock line. Reserving the
+              space keeps every panel exactly the same height whatever it holds. */}
+          <Box sx={{ height: 34, mt: 0.5, overflow: 'hidden' }}>
+            {!hasVariants ? (
+              <Typography variant="caption" color="error" display="block" noWrap>
+                Produk ini belum punya varian.
+              </Typography>
+            ) : isOutOfStock ? (
+              <>
+                <Typography variant="caption" color="error" display="block" noWrap>
+                  {selectedVariant?.oosMessage || 'Stok sedang habis.'}
+                </Typography>
+                {selectedVariant?.restockAt && (
+                  <Typography variant="caption" sx={{ color: plateMuted }} display="block" noWrap>
+                    Estimasi restock: {new Date(selectedVariant.restockAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}
+                  </Typography>
+                )}
+              </>
+            ) : (
+              <>
+                <Typography variant="caption" sx={{ color: plateMuted }} display="block" noWrap>
+                  Tersisa {availableUnits} {perSale > 1 ? 'porsi' : 'item'}
+                  {perSale > 1 ? ` · ${selectedVariant?.stock} pcs` : ''}
+                </Typography>
+                {selectedVariant?.originalPrice != null &&
+                  selectedVariant.originalPrice !== selectedVariant.price && (
+                    <Typography variant="caption" sx={{ color: '#F6C453' }} display="block" noWrap>
+                      Hemat {formatRupiah(selectedVariant.originalPrice - selectedVariant.price)}
+                      {selectedVariant.promoName ? ` · ${selectedVariant.promoName}` : ''}
+                    </Typography>
+                  )}
+              </>
+            )}
+          </Box>
 
           <Button
             variant="contained"
@@ -250,25 +391,15 @@ const MenuCard: React.FC<MenuCardProps> = ({ item, storeClosed }) => {
             onClick={handleAddToCart}
             disabled={isDisabled}
             aria-label={`Tambah ${item.name} ke keranjang`}
+            sx={{
+              mt: 0.5,
+              backgroundColor: highContrast ? '#000000' : undefined,
+              color: highContrast ? '#FFFFFF' : undefined,
+            }}
           >
             {storeClosed ? 'Toko Tutup' : isOutOfStock ? 'Stok Habis' : 'Tambah ke Keranjang'}
           </Button>
-
-          {isOutOfStock && selectedVariant && (selectedVariant.oosMessage || selectedVariant.restockAt) && (
-            <Box sx={{ width: '100%', mt: 0.5, textAlign: 'center' }}>
-              {selectedVariant.oosMessage && (
-                <Typography variant="caption" color="error" display="block">
-                  {selectedVariant.oosMessage}
-                </Typography>
-              )}
-              {selectedVariant.restockAt && (
-                <Typography variant="caption" color="text.secondary" display="block">
-                  Estimasi restock: {new Date(selectedVariant.restockAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}
-                </Typography>
-              )}
-            </Box>
-          )}
-        </CardActions>
+        </Box>
       </Card>
 
       <Snackbar

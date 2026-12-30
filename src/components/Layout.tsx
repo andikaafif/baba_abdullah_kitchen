@@ -150,6 +150,7 @@ const Layout: React.FC = () => {
               color="primary"
               variant={cartTotal > 0 ? 'contained' : 'outlined'}
               aria-label={`Keranjang, ${cartTotal} item`}
+              data-cart-anchor
               sx={{ mr: 2 }}
             >
               Keranjang
@@ -237,6 +238,7 @@ const Layout: React.FC = () => {
                 </Badge>
               }
               aria-label={`Keranjang, ${cartTotal} item`}
+              data-cart-anchor
             />
           </BottomNavigation>
         </Paper>
