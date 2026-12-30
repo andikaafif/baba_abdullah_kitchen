@@ -29,6 +29,7 @@ import { useNavigate, useLocation, Outlet } from 'react-router-dom';
 import { useCartStore } from '../store/cartStore';
 import { useUIStore } from '../store/uiStore';
 import CartBottomSheet from './cart/CartBottomSheet';
+import BrandLogo from './BrandLogo';
 import { storefrontApi } from '../services/storefrontApi';
 
 const navItems = [
@@ -91,6 +92,13 @@ const Layout: React.FC = () => {
 
   const currentNavValue = navItems.findIndex((n) => n.path === location.pathname);
 
+  // The cart bottom sheet is a mobile pattern; on desktop the cart page is the
+  // destination, so the same button stays functional at every breakpoint.
+  const openCart = () => {
+    if (isMobile) setCartSheetOpen(true);
+    else navigate('/cart');
+  };
+
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
       {/* Offline Banner */}
@@ -118,15 +126,9 @@ const Layout: React.FC = () => {
       {!isMobile && (
         <AppBar position="sticky" color="inherit" elevation={0}>
           <Toolbar>
-            <Typography
-              variant="h6"
-              fontWeight={700}
-              color="primary"
-              sx={{ cursor: 'pointer', mr: 4, letterSpacing: '-0.01em' }}
-              onClick={() => navigate('/')}
-            >
-              🥟 Dapoer Baba Abdullah
-            </Typography>
+            <Box sx={{ cursor: 'pointer', mr: 4, minWidth: 0 }} onClick={() => navigate('/')}>
+              <BrandLogo size={38} variant="h6" />
+            </Box>
             <Box sx={{ display: 'flex', gap: 2, flexGrow: 1 }}>
               {navItems.map((item) => (
                 <Button
@@ -146,7 +148,7 @@ const Layout: React.FC = () => {
                   <ShoppingCartIcon />
                 </Badge>
               }
-              onClick={() => setCartSheetOpen(true)}
+              onClick={openCart}
               color="primary"
               variant={cartTotal > 0 ? 'contained' : 'outlined'}
               aria-label={`Keranjang, ${cartTotal} item`}
@@ -180,15 +182,9 @@ const Layout: React.FC = () => {
       {isMobile && (
         <AppBar position="sticky" color="inherit" elevation={0}>
           <Toolbar>
-            <Typography
-              variant="subtitle1"
-              fontWeight={700}
-              color="primary"
-              sx={{ flexGrow: 1, cursor: 'pointer' }}
-              onClick={() => navigate('/')}
-            >
-              🥟 Dapoer Baba Abdullah
-            </Typography>
+            <Box sx={{ flexGrow: 1, cursor: 'pointer', minWidth: 0 }} onClick={() => navigate('/')}>
+              <BrandLogo size={30} variant="subtitle1" />
+            </Box>
             <IconButton
               onClick={toggleHighContrast}
               size="small"
@@ -222,7 +218,7 @@ const Layout: React.FC = () => {
             value={currentNavValue === -1 ? false : currentNavValue}
             onChange={(_, newValue) => {
               if (newValue === 2) {
-                setCartSheetOpen(true);
+                openCart();
               } else {
                 navigate(navItems[newValue].path);
               }
@@ -244,8 +240,7 @@ const Layout: React.FC = () => {
         </Paper>
       )}
 
-      {/* Cart Bottom Sheet */}
-      <CartBottomSheet />
+    <CartBottomSheet />
 
       {/* Offline snackbar */}
       <Snackbar

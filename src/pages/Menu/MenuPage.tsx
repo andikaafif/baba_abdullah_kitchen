@@ -15,10 +15,13 @@ import {
   DialogContent,
   DialogActions,
   Button,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
 import StorefrontIcon from '@mui/icons-material/Storefront';
+import { useNavigate } from 'react-router-dom';
 import type { MenuItem } from '../../types';
 import MenuCard from '../../components/menu/MenuCard';
 import MenuCardSkeleton from '../../components/menu/MenuCardSkeleton';
@@ -74,6 +77,17 @@ function mapProductToMenuItem(p: PublicProduct): MenuItem {
 const MenuPage: React.FC = () => {
   const cartTotal = useCartStore((s) => s.totalItems());
   const setCartSheetOpen = useUIStore((s) => s.setCartSheetOpen);
+  const navigate = useNavigate();
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+
+  // The cart bottom sheet is a mobile pattern; on desktop the cart page is the
+  // destination, so the FAB stays functional at every breakpoint.
+  const openCart = () => {
+    if (isMobile) setCartSheetOpen(true);
+    else navigate('/cart');
+  };
+
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState<string>('All');
   const [activeSubcategory, setActiveSubcategory] = useState<string>('All');
@@ -302,7 +316,7 @@ const MenuPage: React.FC = () => {
       <Fab
         color="primary"
         aria-label={`Buka keranjang, ${cartTotal} item`}
-        onClick={() => setCartSheetOpen(true)}
+        onClick={openCart}
         data-cart-anchor
         sx={{
           position: 'fixed',

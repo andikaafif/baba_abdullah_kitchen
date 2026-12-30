@@ -7,7 +7,7 @@ import {
 } from '@mui/material';
 import { Add, Delete } from '@mui/icons-material';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { expenseApi, type ExpensePeriod } from '../../../services/expenseApi';
+import { expenseApi, type ExpensePeriod, type ExpenseSummary } from '../../../services/expenseApi';
 
 const formatRp = (n: number) =>
   new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(n);
@@ -24,11 +24,38 @@ function getDefaultRange(period: ExpensePeriod) {
   return { from: fromStr, to: toStr };
 }
 
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+/**
+ * A daily bucket label is a plain date, so the card shows that business day.
+ * Weekly ("2026-W49") and monthly ("2026-07") labels are not dates, so those
+ * cards fall back to the timestamp of the last entry in the bucket.
+ */
+function formatBucketLabel(s: ExpenseSummary) {
+  const isPlainDate = /^\d{4}-\d{2}-\d{2}$/.test(s.period_label);
+  const raw = isPlainDate ? s.period_label : s.last_entry_at || s.period_label;
+  const d = new Date(raw);
+  const date = `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
+  return isPlainDate ? date : `${date} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+const formatDateTime = (value: string) => {
+  const d = new Date(value);
+  return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
+
+const formatDateOnly = (value: string) => {
+  const d = new Date(value);
+  return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
+};
+
 const ExpensesPage: React.FC = () => {
   const queryClient = useQueryClient();
   const [period, setPeriod] = useState<ExpensePeriod>('daily');
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [form, setForm] = useState({ purpose: '', quantity: 1, original_price: 0 });
+  // expense_date is optional; '' means "use the record date", which the API accepts.
+  const emptyForm = { purpose: '', quantity: 1, original_price: 0, expense_date: '' };
+  const [form, setForm] = useState(emptyForm);
   const [page, setPage] = useState(0);
   const rowsPerPage = 15;
   const defaultRange = getDefaultRange(period);
@@ -49,7 +76,7 @@ const ExpensesPage: React.FC = () => {
 
   const createMutation = useMutation({
     mutationFn: expenseApi.create,
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['expenses'] }); queryClient.invalidateQueries({ queryKey: ['expenses-summary'] }); setDialogOpen(false); setForm({ purpose: '', quantity: 1, original_price: 0 }); },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['expenses'] }); queryClient.invalidateQueries({ queryKey: ['expenses-summary'] }); setDialogOpen(false); setForm(emptyForm); },
   });
 
   const deleteMutation = useMutation({
@@ -110,7 +137,7 @@ const ExpensesPage: React.FC = () => {
           {summary.slice(-5).map((s) => (
             <Card key={s.period_label} sx={{ minWidth: 150, flex: '1 1 150px' }}>
               <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
-                <Typography variant="caption" color="text.secondary">{(() => { const raw = s.last_entry_at || s.period_label; const d = new Date(raw); const p = (n: number) => String(n).padStart(2, '0'); if (raw.length <= 10) return `${p(d.getDate())}/${p(d.getMonth()+1)}/${d.getFullYear()}`; return `${p(d.getDate())}/${p(d.getMonth()+1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`; })()}</Typography>
+                <Typography variant="caption" color="text.secondary">{formatBucketLabel(s)}</Typography>
                 <Typography variant="subtitle1" fontWeight={700}>{formatRp(s.total_expense)}</Typography>
                 <Typography variant="caption" color="text.secondary">{s.item_count} item</Typography>
               </CardContent>
@@ -140,7 +167,9 @@ const ExpensesPage: React.FC = () => {
                   <TableCell align="right">{e.quantity}</TableCell>
                   <TableCell align="right">{formatRp(e.original_price)}</TableCell>
                   <TableCell align="right">{formatRp(e.expense_cost)}</TableCell>
-                  <TableCell align="right">{(() => { const d = new Date(e.created_at); const p = (n: number) => String(n).padStart(2, '0'); return `${p(d.getDate())}/${p(d.getMonth()+1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`; })()}</TableCell>
+                  <TableCell align="right">
+                    {e.expense_date ? formatDateOnly(e.expense_date) : formatDateTime(e.created_at)}
+                  </TableCell>
                   <TableCell align="center">
                     <IconButton size="small" color="error" onClick={() => deleteMutation.mutate(e.id)}>
                       <Delete fontSize="small" />
@@ -171,13 +200,22 @@ const ExpensesPage: React.FC = () => {
           <TextField label="Keperluan" value={form.purpose} onChange={(e) => setForm({ ...form, purpose: e.target.value })} fullWidth />
           <TextField label="Jumlah Beli" type="number" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: Number(e.target.value) })} fullWidth />
           <TextField label="Harga Satuan (Rp)" type="number" value={form.original_price} onChange={(e) => setForm({ ...form, original_price: Number(e.target.value) })} fullWidth />
+          <TextField
+            label="Tanggal Pengeluaran (opsional)"
+            type="date"
+            value={form.expense_date}
+            onChange={(e) => setForm({ ...form, expense_date: e.target.value })}
+            slotProps={{ inputLabel: { shrink: true } }}
+            helperText="Kosongkan bila ingin memakai tanggal input."
+            fullWidth
+          />
           <Typography variant="body2" color="text.secondary">
             Biaya: {formatRp(form.original_price * form.quantity)}
           </Typography>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setDialogOpen(false)}>Batal</Button>
-          <Button variant="contained" onClick={() => createMutation.mutate(form)} disabled={!form.purpose || !form.quantity || !form.original_price}>
+          <Button variant="contained" onClick={() => createMutation.mutate({ ...form, expense_date: form.expense_date || null })} disabled={!form.purpose || !form.quantity || !form.original_price}>
             Simpan
           </Button>
         </DialogActions>

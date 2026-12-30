@@ -8,6 +8,8 @@ import {
   Divider,
   Avatar,
   Chip,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import RemoveIcon from '@mui/icons-material/Remove';
@@ -22,6 +24,8 @@ const CartBottomSheet: React.FC = () => {
   const navigate = useNavigate();
   const { items, removeItem, updateQty, totalPrice } = useCartStore();
   const { cartSheetOpen, setCartSheetOpen } = useUIStore();
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
 
   const handleCheckout = () => {
     setCartSheetOpen(false);
@@ -31,7 +35,7 @@ const CartBottomSheet: React.FC = () => {
   return (
     <Drawer
       anchor="bottom"
-      open={cartSheetOpen}
+      open={cartSheetOpen && isMobile} // Only open on mobile
       onClose={() => setCartSheetOpen(false)}
       slotProps={{
         paper: {

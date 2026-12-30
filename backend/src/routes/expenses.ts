@@ -4,12 +4,13 @@ import { authMiddleware } from '../middleware/authMiddleware';
 
 const router = Router();
 
-// Helper: build date filter clause
-function dateFilter(from?: string, to?: string, col = 'e.created_at') {
+// Helper: build date filter clause. `col` defaults to the business date that
+// falls back to the record date, so bucketing survives an unknown expense_date.
+function dateFilter(from?: string, to?: string, col = 'COALESCE(e.expense_date, DATE(e.created_at))') {
   const clauses: string[] = [];
   const params: string[] = [];
-  if (from) { clauses.push(`DATE(${col}) >= ?`); params.push(from); }
-  if (to) { clauses.push(`DATE(${col}) <= ?`); params.push(to); }
+  if (from) { clauses.push(`${col} >= ?`); params.push(from); }
+  if (to) { clauses.push(`${col} <= ?`); params.push(to); }
   return { clause: clauses.length ? ' AND ' + clauses.join(' AND ') : '', params };
 }
 
@@ -22,10 +23,10 @@ router.get('/', authMiddleware, async (req: Request, res: Response) => {
     const { from, to } = req.query as Record<string, string>;
     const { clause, params } = dateFilter(from, to);
     const sql = `
-      SELECT id, purpose, quantity, original_price, expense_cost, created_at
+      SELECT id, purpose, quantity, original_price, expense_date, expense_cost, created_at
       FROM expenses e
       WHERE 1=1 ${clause}
-      ORDER BY e.created_at DESC
+      ORDER BY COALESCE(e.expense_date, DATE(e.created_at)) DESC, e.created_at DESC
     `;
     const [rows] = await pool.query<any[]>(sql, params);
     res.json(rows);
@@ -42,17 +43,19 @@ router.get('/summary', authMiddleware, async (req: Request, res: Response) => {
     const { period = 'daily', from, to } = req.query as Record<string, string>;
     const { clause, params } = dateFilter(from, to);
 
+    // Bucket and label by the business date, falling back to the record date.
+    const bizDate = 'COALESCE(e.expense_date, DATE(e.created_at))';
     let groupBy: string;
     let label: string;
     if (period === 'weekly') {
-      groupBy = "YEARWEEK(e.created_at, 1)";
-      label = "DATE_FORMAT(MIN(e.created_at), '%Y-W%u')";
+      groupBy = `YEARWEEK(${bizDate}, 1)`;
+      label = `DATE_FORMAT(MIN(${bizDate}), '%Y-W%u')`;
     } else if (period === 'monthly') {
-      groupBy = "DATE_FORMAT(e.created_at, '%Y-%m')";
-      label = "DATE_FORMAT(e.created_at, '%Y-%m')";
+      groupBy = `DATE_FORMAT(${bizDate}, '%Y-%m')`;
+      label = `DATE_FORMAT(${bizDate}, '%Y-%m')`;
     } else {
-      groupBy = "DATE(e.created_at)";
-      label = "DATE(e.created_at)";
+      groupBy = bizDate;
+      label = bizDate;
     }
 
     const sql = `
@@ -78,16 +81,18 @@ router.get('/summary', authMiddleware, async (req: Request, res: Response) => {
  */
 router.post('/', authMiddleware, async (req: Request, res: Response) => {
   try {
-    const { purpose, quantity, original_price } = req.body;
+    const { purpose, quantity, original_price, expense_date } = req.body;
     if (!purpose || !quantity || !original_price) {
       res.status(400).json({ error: 'purpose, quantity, and original_price are required' });
       return;
     }
+    // expense_date is optional; an empty string must become NULL, not '0000-00-00'.
+    const expenseDate = expense_date ? String(expense_date).slice(0, 10) : null;
     const [result] = await pool.query<any>(
-      'INSERT INTO expenses (purpose, quantity, original_price) VALUES (?, ?, ?)',
-      [purpose, quantity, original_price]
+      'INSERT INTO expenses (purpose, quantity, original_price, expense_date) VALUES (?, ?, ?, ?)',
+      [purpose, quantity, original_price, expenseDate]
     );
-    res.status(201).json({ id: result.insertId, purpose, quantity, original_price });
+    res.status(201).json({ id: result.insertId, purpose, quantity, original_price, expense_date: expenseDate });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }

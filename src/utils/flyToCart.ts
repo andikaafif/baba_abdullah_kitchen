@@ -27,18 +27,26 @@ export function flyToCart(imageSrc: string, fromEl: HTMLElement | null): void {
   const from = fromEl.getBoundingClientRect();
   const to = anchor.getBoundingClientRect();
 
+  // A round thumbnail of the photo, not the whole card: a circle in flight
+  // reads as a "dish token" rather than a sliding rectangle. Kept small so it
+  // reads as a token, not a second card flying across the screen.
+  const size = Math.min(from.width * 0.28, 84);
+  const startX = from.left + from.width / 2 - size / 2;
+  const startY = from.top + from.height / 2 - size / 2;
+
   const flyer = document.createElement('img');
   flyer.src = imageSrc;
   flyer.alt = '';
   flyer.setAttribute('aria-hidden', 'true');
   Object.assign(flyer.style, {
     position: 'fixed',
-    left: `${from.left}px`,
-    top: `${from.top}px`,
-    width: `${from.width}px`,
-    height: `${from.height}px`,
+    left: `${startX}px`,
+    top: `${startY}px`,
+    width: `${size}px`,
+    height: `${size}px`,
     objectFit: 'cover',
-    borderRadius: '12px',
+    borderRadius: '50%',
+    boxShadow: '0 6px 18px rgba(0,0,0,0.3)',
     pointerEvents: 'none',
     zIndex: '2000',
     willChange: 'transform, opacity',
@@ -46,16 +54,16 @@ export function flyToCart(imageSrc: string, fromEl: HTMLElement | null): void {
   document.body.appendChild(flyer);
 
   // Land on the cart icon's centre, shrinking to its size along the way.
-  const scale = Math.max(0.12, to.width / Math.max(from.width, 1));
-  const dx = to.left + to.width / 2 - (from.left + from.width / 2);
-  const dy = to.top + to.height / 2 - (from.top + from.height / 2);
+  const scale = Math.max(0.12, Math.min(0.85, to.width / size));
+  const dx = to.left + to.width / 2 - (startX + size / 2);
+  const dy = to.top + to.height / 2 - (startY + size / 2);
 
   const animation = flyer.animate(
     [
       { transform: 'translate(0, 0) scale(1)', opacity: 1, offset: 0 },
       // Mid-flight arc so the path reads as a toss, not a straight slide.
       {
-        transform: `translate(${dx * 0.5}px, ${dy * 0.5 - from.height * 0.35}px) scale(${(1 + scale) / 2})`,
+        transform: `translate(${dx * 0.5}px, ${dy * 0.5 - Math.max(40, size * 0.6)}px) scale(${(1 + scale) / 2})`,
         opacity: 1,
         offset: 0.55,
       },

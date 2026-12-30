@@ -5,6 +5,8 @@ export interface Expense {
   purpose: string;
   quantity: number;
   original_price: number;
+  /** Business date (YYYY-MM-DD) or null when only the record date is known. */
+  expense_date: string | null;
   expense_cost: number;
   created_at: string;
 }
@@ -25,7 +27,7 @@ export const expenseApi = {
   summary: (period: ExpensePeriod, from?: string, to?: string) =>
     api.get<ExpenseSummary[]>('/api/expenses/summary', { params: { period, from, to } }),
 
-  create: (data: { purpose: string; quantity: number; original_price: number }) =>
+  create: (data: { purpose: string; quantity: number; original_price: number; expense_date?: string | null }) =>
     api.post('/api/expenses', data),
 
   remove: (id: number) =>

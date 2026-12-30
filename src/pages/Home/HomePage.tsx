@@ -8,6 +8,7 @@ import ChildCareIcon from '@mui/icons-material/ChildCare';
 import StarIcon from '@mui/icons-material/Star';
 import GrainIcon from '@mui/icons-material/Grain';
 import MenuCard from '../../components/menu/MenuCard';
+import BrandLogo from '../../components/BrandLogo';
 import { storefrontApi, type PublicProduct, type PublicPromotion } from '../../services/storefrontApi';
 import type { MenuItem } from '../../types';
 import { API_BASE } from '../../services/storefrontApi';
@@ -190,6 +191,20 @@ const HomePage: React.FC = () => {
           </Box>
         ))}
         <Container maxWidth="md" sx={{ position: 'relative', zIndex: 1 }}>
+          <Box
+            sx={{
+              display: 'inline-flex',
+              justifyContent: 'center',
+              mb: 1.5,
+              p: 1.25,
+              borderRadius: 4,
+              // bgcolor: 'rgba(255,255,255,0.94)',
+              // boxShadow: '0 8px 28px rgba(0,0,0,0.18)',
+              animation: 'fadeInUp 0.7s ease both',
+            }}
+          >
+            <BrandLogo size={88} markOnly />
+          </Box>
           <Typography
             variant="h1"
             sx={{
@@ -197,10 +212,10 @@ const HomePage: React.FC = () => {
               fontWeight: 700,
               mb: 1.5,
               textShadow: '0 2px 16px rgba(0,0,0,0.15)',
-              animation: 'fadeInUp 0.7s ease both',
+              animation: 'fadeInUp 0.7s ease 0.1s both',
             }}
           >
-            🥟 Dapoer Baba Abdullah
+            Dapoer Baba Abdullah
           </Typography>
           <Typography
             variant="h5"
@@ -383,11 +398,9 @@ const HomePage: React.FC = () => {
           textAlign: 'center',
         }}
       >
-        <Typography variant="h6" fontWeight={700} sx={{ animation: 'fadeIn 0.5s ease both' }}>
-          🥟 Dapoer Baba Abdullah
-        </Typography>
+        {/* <BrandLogo size={44} variant="h6" onDark /> */}
         <Typography variant="body2" sx={{ opacity: 0.85, mt: 1 }}>
-          Dim Sum & Masakan Timur Tengah · Segar Setiap Hari
+          Dim Sum & Aneka Sajian Keluarga · Segar Setiap Hari
         </Typography>
         <Typography variant="body2" sx={{ opacity: 0.85, mt: 0.5 }}>
           WhatsApp: +62 822-6007-0364

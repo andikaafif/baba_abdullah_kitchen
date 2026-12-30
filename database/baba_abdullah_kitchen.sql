@@ -327,10 +327,12 @@ CREATE TABLE `expenses` (
   `purpose`        VARCHAR(255)     NOT NULL COMMENT 'Purpose/description of the expense',
   `quantity`       INT UNSIGNED     NOT NULL DEFAULT 1,
   `original_price` DECIMAL(12,2)   NOT NULL DEFAULT 0.00,
+  `expense_date`   DATE             NULL COMMENT 'When the expense happened; NULL falls back to created_at',
   `expense_cost`   DECIMAL(14,2)   GENERATED ALWAYS AS (`original_price` * `quantity`) STORED,
   `created_at`     TIMESTAMP        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  KEY `idx_expenses_created_at` (`created_at`)
+  KEY `idx_expenses_created_at` (`created_at`),
+  KEY `idx_expenses_expense_date` (`expense_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------
